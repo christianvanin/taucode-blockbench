@@ -6,6 +6,14 @@ A native **TauCode IDE** extension for viewing, modeling, texturing, and animati
 
 ---
 
+## Showcase
+
+![Blockbench 3D Studio Example](assets/showcase.png)
+
+> **Generation Example Stats:** Generated in **~15 minutes** on the **Gemini Pro** plan using the **Hydrogen (High Reasoning)** model, consuming only **~4%** of the 5-hour usage quota.
+
+---
+
 ## Features
 
 - **Native `.bbmodel` 3D Viewer Tab**:
