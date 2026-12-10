@@ -1,0 +1,47 @@
+{
+  "id": "taucode.blockbench",
+  "name": "blockbench",
+  "displayName": "Blockbench 3D Studio",
+  "version": "1.0.0",
+  "description": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
+  "descriptionI18n": {
+    "en": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
+    "it": "Creata da christianvanin, basata sul progetto open source Blockbench di JannisX11 (GPL-3.0). Viewer 3D nativo per modelli low-poly .bbmodel con player animazioni, Server MCP per modellazione/texture/animazioni con screenshot real-time e Skill AI anti-overlap.",
+    "fr": "Créée par christianvanin, basée sur le projet open source Blockbench de JannisX11 (GPL-3.0). Visionneuse 3D native pour fichiers .bbmodel low-poly avec lecteur d'animations, serveur MCP et Skill IA anti-chevauchement.",
+    "de": "Erstellt von christianvanin, basierend auf dem Open-Source-Projekt Blockbench von JannisX11 (GPL-3.0). Nativer 3D-Viewer für Low-Poly-.bbmodel-Dateien mit Animations-Player, MCP-Server und Anti-Overlap-KI-Skill.",
+    "es": "Creada por christianvanin, basada en el proyecto de código abierto Blockbench de JannisX11 (GPL-3.0). Visor 3D nativo para modelos low-poly .bbmodel con reproductor de animaciones, servidor MCP y Skill IA anti-solapamiento."
+  },
+  "author": "christianvanin (based on Blockbench by JannisX11)",
+  "homepage": "https://github.com/JannisX11/blockbench",
+  "minTaucodeVersion": "1.0.0",
+  "icon": {
+    "light": "assets/icon-light.svg",
+    "dark": "assets/icon-dark.svg"
+  },
+  "contributes": {
+    "tabs": [
+      {
+        "id": "bbmodel-viewer",
+        "title": "Blockbench 3D Viewer",
+        "renderType": "webview",
+        "entry": "viewer/index.html",
+        "fileExtensions": [".bbmodel", ".bbmodels"],
+        "singleton": false,
+        "showInNewTabMenu": false,
+        "showInSettings": false
+      }
+    ],
+    "skills": [
+      {
+        "name": "bbmodel-3d-creator",
+        "path": "skills/bbmodel-3d-creator"
+      }
+    ],
+    "mcpServers": {
+      "bbmodel-mcp-server": {
+        "command": "node",
+        "args": ["${extensionPath}/mcp/server.cjs"]
+      }
+    }
+  }
+}

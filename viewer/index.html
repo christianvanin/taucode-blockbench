@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blockbench 3D Viewer</title>
+  <link rel="stylesheet" href="viewer.css" />
+</head>
+<body>
+  <div id="app" class="app-root">
+    <div id="viewport" class="viewport"></div>
+
+    <div id="code-view" class="code-view hidden">
+      <div class="code-header">
+        <span id="code-filename" class="code-filename">model.bbmodel</span>
+        <button id="btn-copy-json" type="button" class="pill-btn">Copy JSON</button>
+      </div>
+      <pre id="code-content" class="code-content"></pre>
+    </div>
+
+    <div id="loading-overlay" class="overlay hidden">
+      <div class="spinner"></div>
+      <span class="overlay-text">Loading 3D model and textures...</span>
+    </div>
+
+    <div id="error-overlay" class="overlay hidden">
+      <div class="error-badge">!</div>
+      <h4 class="error-title">Unable to display 3D model</h4>
+      <p id="error-message" class="error-message"></p>
+      <button id="btn-retry" type="button" class="pill-btn active" style="margin-top: 10px;">Retry</button>
+    </div>
+
+    <div id="empty-overlay" class="overlay hidden">
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+          <path d="M12 2L21 7V17L12 22L3 17V7L12 2Z" />
+          <path d="M12 22V12" />
+          <path d="M21 7L12 12L3 7" />
+        </svg>
+      </div>
+      <h4 class="error-title">Blockbench 3D Viewer</h4>
+      <p class="error-message">Open a <code>.bbmodel</code> file from TauCode explorer or drop it here to preview.</p>
+    </div>
+
+    <div id="top-toolbar" class="toolbar toolbar-top hidden">
+      <div class="toolbar-group">
+        <button id="btn-mode-3d" type="button" class="pill-btn active">3D View</button>
+        <button id="btn-mode-code" type="button" class="pill-btn">Code</button>
+      </div>
+      <div class="divider"></div>
+      <div id="stats-group" class="stats-group">
+        <span><strong id="stat-tris">0</strong> tris</span>
+        <span id="stat-anim-sep" class="muted-dot hidden">&bull;</span>
+        <span id="stat-anim" class="stat-primary hidden">0 anim</span>
+      </div>
+      <div class="divider"></div>
+      <div class="toolbar-group">
+        <button id="btn-fit" type="button" class="pill-btn">Fit</button>
+        <button id="btn-wireframe" type="button" class="pill-btn">Wireframe</button>
+        <button id="btn-grid" type="button" class="pill-btn active">Grid</button>
+        <button id="btn-reload" type="button" class="pill-btn">Reload</button>
+      </div>
+    </div>
+
+    <div id="anim-controls" class="toolbar toolbar-bottom hidden">
+      <div class="anim-left">
+        <button id="btn-play" type="button" class="icon-btn">
+          <svg id="icon-play" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+          <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        </button>
+        <div id="clip-dropdown" class="clip-dropdown hidden">
+          <button id="clip-trigger" type="button" class="clip-trigger">
+            <span id="clip-trigger-label" class="clip-trigger-label">Clip</span>
+            <svg class="clip-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+          <div id="clip-menu" class="clip-menu hidden" role="listbox"></div>
+        </div>
+        <span id="time-readout" class="time-readout">00:00.0 / 00:00.0</span>
+      </div>
+      <div class="divider"></div>
+      <div class="scrubber-wrap">
+        <input id="time-scrubber" type="range" min="0" max="1" step="0.01" value="0" class="scrubber" />
+      </div>
+      <div class="divider"></div>
+      <div class="anim-right">
+        <button id="btn-speed" type="button" class="pill-btn tabular">1.0x</button>
+        <button id="btn-loop" type="button" class="icon-btn active">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="17 1 21 5 17 9"></polyline>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+            <polyline points="7 23 3 19 7 15"></polyline>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/three.bundle.js"></script>
+  <script src="molang-eval.js"></script>
+  <script src="bbmodel-loader.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>
