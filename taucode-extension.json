@@ -2,7 +2,7 @@
   "id": "taucode.blockbench",
   "name": "blockbench",
   "displayName": "Blockbench 3D Studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
   "descriptionI18n": {
     "en": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
