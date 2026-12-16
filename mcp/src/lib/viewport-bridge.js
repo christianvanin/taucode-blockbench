@@ -68,7 +68,7 @@ export class ViewportBridge {
     }
     return n;
   }
-  async captureViewport({ filePath = "", angle = "iso", animation = undefined, time = 0, wireframe = undefined, grid = undefined, reload = true, timeoutMs = 10000 } = {}) {
+  async captureViewport({ filePath = "", angle = "all", isolate = undefined, group = undefined, element = undefined, cellSize = undefined, animation = undefined, time = 0, wireframe = undefined, grid = undefined, reload = true, timeoutMs = 25000 } = {}) {
     const client = this.findClient(filePath);
     if (!client) throw new Error("No open Blockbench 3D Viewer tab connected in TauCode.");
     const requestId = crypto.randomUUID();
@@ -76,13 +76,25 @@ export class ViewportBridge {
       const timer = setTimeout(() => { this.pendingCaptures.delete(requestId); reject(new Error("Viewport capture timeout.")); }, timeoutMs);
       this.pendingCaptures.set(requestId, { resolve, reject, timer });
     });
-    client.res.write(`event: capture\ndata: ${JSON.stringify({ requestId, angle, animation, time, wireframe, grid, reload })}\n\n`);
+    const resolvedIsolate = isolate || group || element || undefined;
+    client.res.write(`event: capture\ndata: ${JSON.stringify({ requestId, angle, isolate: resolvedIsolate, cellSize, animation, time, wireframe, grid, reload })}\n\n`);
     const capture = await p;
     const m = String(capture.dataUrl).match(/^data:image\/png;base64,(.+)$/);
     if (!m) throw new Error("Invalid PNG screenshot.");
-    const safeAngle = String(Array.isArray(angle) ? "custom" : angle || "current").replace(/[^a-z0-9_-]/gi, "_");
-    const savedPath = path.join(CAPTURES_DIR, `capture_${Date.now()}_${safeAngle}.png`);
+    const safeAngle = String(Array.isArray(angle) ? "custom" : angle || "all").replace(/[^a-z0-9_-]/gi, "_");
+    const safePart = resolvedIsolate ? `_part_${String(resolvedIsolate).replace(/[^a-z0-9_-]/gi, "_")}` : "";
+    const savedPath = path.join(CAPTURES_DIR, `capture_${Date.now()}_${safeAngle}${safePart}.png`);
     fs.writeFileSync(savedPath, Buffer.from(m[1], "base64"));
-    return { base64: m[1], mimeType: "image/png", savedPath, width: capture.width, height: capture.height, angle: capture.angle, filePath: capture.filePath || client.filePath };
+    return { base64: m[1], mimeType: "image/png", savedPath, width: capture.width, height: capture.height, angle: capture.angle, isolate: capture.isolate, availableParts: capture.availableParts || [], filePath: capture.filePath || client.filePath };
+  }
+  async captureViewportPerElement(args = {}) {
+    const full = await this.captureViewport({ ...args, isolate: undefined });
+    const parts = [];
+    const partNames = (full.availableParts || []).slice(0, 12);
+    for (const partName of partNames) {
+      const cap = await this.captureViewport({ ...args, angle: args.angle || "all", isolate: partName, reload: false, cellSize: args.cellSize || 384 });
+      parts.push({ name: partName, capture: cap });
+    }
+    return { full, parts };
   }
 }

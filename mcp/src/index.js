@@ -2,7 +2,8 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ViewportBridge } from "./lib/viewport-bridge.js";
-import { createEmptyModel, loadModelFile, saveModelFile, addGroup, addCubes, addMesh, transformElements, inspectModel, mergeModels, exportModelToObj } from "./lib/bbmodel-engine.js";
+import { createEmptyModel, loadModelFile, saveModelFile, addGroup, addCubes, addMesh, transformElements, inspectModel, mergeModels } from "./lib/bbmodel-engine.js";
+import { exportModel } from "./lib/model-exporter.js";
 import { autoPackUv } from "./lib/uv-packer.js";
 import { createOrUpdateTexture, paintUvFace, paintUvBatch } from "./lib/texture-painter.js";
 import { createAnimation, addKeyframes, applyAnimationPreset } from "./lib/animation-builder.js";
@@ -29,9 +30,27 @@ const TOOLS = [
   { name: "bb_apply_animation_preset", description: "Apply animation preset.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, preset: { type: "string" }, boneName: { type: "string" }, animationName: { type: "string" }, length: { type: "number" }, amplitude: { type: "number" } }, required: ["filePath", "preset", "boneName"] } },
   { name: "bb_audit_model", description: "Audit and auto-fix Z-fighting and UV overlaps.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, fix: { type: "boolean" }, fixUv: { type: "boolean" } }, required: ["filePath"] } },
   { name: "bb_merge_models", description: "Merge multiple separate .bbmodel files into one combined .bbmodel scene preserving textures, groups, and animations.", inputSchema: { type: "object", properties: { outputPath: { type: "string" }, name: { type: "string" }, parts: { type: "array" } }, required: ["outputPath", "parts"] } },
-  { name: "bb_export_model", description: "Export .bbmodel to .obj.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, outputPath: { type: "string" } }, required: ["filePath", "outputPath"] } },
+  {
+    name: "bb_export_model",
+    description: "Convert/export a .bbmodel file to standard 3D formats (glb, gltf, obj+mtl+png, stl) with lossless pixel-art textures and full animation preservation. Supports custom scale, animation FPS, exporting a single specific animation, splitting multiple animations into separate files, or omitting textures/animations.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        filePath: { type: "string", description: "Absolute path to the source .bbmodel file." },
+        format: { type: "string", enum: ["glb", "gltf", "obj", "stl"], description: "Target 3D format (default 'glb', or inferred from outputPath extension)." },
+        outputPath: { type: "string", description: "Optional destination file path. Defaults to same folder as filePath." },
+        scale: { type: "number", description: "Export scale multiplier (default 1)." },
+        fps: { type: "number", description: "Animation baking FPS for Molang/spline curves (default 60)." },
+        includeTextures: { type: "boolean", description: "Include textures (default true; set false to export untextured)." },
+        includeAnimations: { type: "boolean", description: "Include animations for glb/gltf (default true; set false for static export)." },
+        animation: { type: "string", description: "Optional animation name to export ONLY that specific animation clip." },
+        splitAnimations: { type: "boolean", description: "When true and model has multiple animations, writes one file per animation (<name>_<anim>.<ext>)." }
+      },
+      required: ["filePath"]
+    }
+  },
   { name: "bb_list_open_viewers", description: "List open 3D viewer tabs.", inputSchema: { type: "object", properties: {} } },
-  { name: "bb_capture_viewport", description: "Capture real-time PNG screenshot from open 3D viewer.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, angle: {}, animation: { type: "string" }, time: { type: "number" }, wireframe: { type: "boolean" }, grid: { type: "boolean" }, reload: { type: "boolean" } } } },
+  { name: "bb_capture_viewport", description: "Render the 3D model from all 8 directions (ISO, FRONT, BACK, TOP, ISO_BACK, LEFT, RIGHT, BOTTOM) into a single labeled composite PNG image. Optionally isolate a specific group/element or render every separate element individually (perElement: true).", inputSchema: { type: "object", properties: { filePath: { type: "string" }, angle: { description: "Default 'all' (8-direction labeled composite). Or specify a single view: 'iso', 'iso_back', 'front', 'back', 'left', 'right', 'top', 'bottom', 'current'." }, isolate: { type: "string", description: "Optional group or element name to isolate and render from all directions." }, perElement: { type: "boolean", description: "When true, renders the full model AND each top-level group/element separately in all directions." }, cellSize: { type: "number", description: "Optional pixel size per view cell in multiview grid (default 448)." }, animation: { type: "string" }, time: { type: "number" }, wireframe: { type: "boolean" }, grid: { type: "boolean" }, reload: { type: "boolean" } } } },
 ];
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
@@ -66,9 +85,24 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "bb_apply_animation_preset": { const m = loadModelFile(args.filePath), r = applyAnimationPreset(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r }) }] }; }
       case "bb_audit_model": { const m = loadModelFile(args.filePath), r = auditModel(m, args); if (args.fix || args.fixUv) { saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); } return { content: [{ type: "text", text: JSON.stringify(r) }] }; }
       case "bb_merge_models": { const r = mergeModels(args); bridge.notifyReload(args.outputPath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r }) }] }; }
-      case "bb_export_model": { const out = exportModelToObj(loadModelFile(args.filePath), args.outputPath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, outputPath: out }) }] }; }
+      case "bb_export_model": { const r = exportModel(loadModelFile(args.filePath), args); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r }) }] }; }
       case "bb_list_open_viewers": return { content: [{ type: "text", text: JSON.stringify({ viewers: bridge.listOpenViewers() }) }] };
-      case "bb_capture_viewport": { const cap = await bridge.captureViewport(args); return { content: [{ type: "image", data: cap.base64, mimeType: cap.mimeType }, { type: "text", text: JSON.stringify({ ok: true, angle: cap.angle, savedPath: cap.savedPath }) }] }; }
+      case "bb_capture_viewport": {
+        if (args.perElement) {
+          const res = await bridge.captureViewportPerElement(args);
+          const content = [
+            { type: "image", data: res.full.base64, mimeType: res.full.mimeType },
+            { type: "text", text: JSON.stringify({ ok: true, label: "FULL_MODEL", angle: res.full.angle, availableParts: res.full.availableParts, savedPath: res.full.savedPath }) }
+          ];
+          for (const p of res.parts) {
+            content.push({ type: "image", data: p.capture.base64, mimeType: p.capture.mimeType });
+            content.push({ type: "text", text: JSON.stringify({ ok: true, label: `PART:${p.name}`, angle: p.capture.angle, isolate: p.name, savedPath: p.capture.savedPath }) });
+          }
+          return { content };
+        }
+        const cap = await bridge.captureViewport(args);
+        return { content: [{ type: "image", data: cap.base64, mimeType: cap.mimeType }, { type: "text", text: JSON.stringify({ ok: true, angle: cap.angle, isolate: cap.isolate, availableParts: cap.availableParts, savedPath: cap.savedPath }) }] };
+      }
       default: return { isError: true, content: [{ type: "text", text: `Unknown tool: ${name}` }] };
     }
   } catch (err) {

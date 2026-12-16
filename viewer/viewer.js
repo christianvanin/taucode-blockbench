@@ -116,22 +116,45 @@
     const w = viewportEl.clientWidth || window.innerWidth, h = viewportEl.clientHeight || window.innerHeight;
     camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); renderer.setSize(w, h);
   }
-  function computeModelBounds() {
-    const box = new THREE.Box3().setFromObject(modelRoot);
+  function computeVisibleBounds(rootObj) {
+    const target = rootObj || modelRoot;
+    target.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const childBox = new THREE.Box3();
+    target.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      let cur = obj;
+      while (cur) {
+        if (cur.visible === false) return;
+        cur = cur.parent;
+      }
+      obj.geometry.computeBoundingBox();
+      if (obj.geometry.boundingBox) {
+        childBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+        box.union(childBox);
+      }
+    });
     if (box.isEmpty()) return { center: new THREE.Vector3(0, 0.5, 0), size: new THREE.Vector3(1, 1, 1), radius: 1.2 };
     const center = new THREE.Vector3(), size = new THREE.Vector3();
     box.getCenter(center); box.getSize(size);
     return { center, size, radius: Math.max(size.length() * 0.5, 0.35) };
   }
-  function setCameraPreset(angle) {
-    const { center, radius } = computeModelBounds();
-    const dist = Math.max((radius / Math.sin(((camera.fov * Math.PI) / 180) / 2)) * 1.18, 1.2);
+  function computeModelBounds() {
+    return computeVisibleBounds(modelRoot);
+  }
+  function setCameraPreset(angle, customBounds) {
+    const { center, radius } = customBounds || computeModelBounds();
+    const fovRad = (camera.fov * Math.PI) / 180;
+    const halfFov = fovRad / 2;
+    const aspect = camera.aspect || 1;
+    const effectiveHalfFov = aspect < 1 ? Math.atan(Math.tan(halfFov) * aspect) : halfFov;
+    const dist = Math.max((radius / Math.sin(effectiveHalfFov)) * 1.18, 0.8);
     const dir = new THREE.Vector3(0.75, 0.48, 0.78);
     if (Array.isArray(angle) && angle.length === 3) dir.set(Number(angle[0]) || 0, Number(angle[1]) || 0, Number(angle[2]) || 1);
     else switch (String(angle || "iso").toLowerCase()) {
-      case "front": dir.set(0, 0.12, 1); break; case "back": dir.set(0, 0.12, -1); break;
-      case "left": dir.set(-1, 0.12, 0); break; case "right": dir.set(1, 0.12, 0); break;
-      case "top": dir.set(0.01, 1, 0.01); break; case "bottom": dir.set(0.01, -1, 0.01); break;
+      case "front": dir.set(0, 0.08, 1); break; case "back": dir.set(0, 0.08, -1); break;
+      case "left": dir.set(-1, 0.08, 0); break; case "right": dir.set(1, 0.08, 0); break;
+      case "top": dir.set(0.001, 1, 0.01); break; case "bottom": dir.set(0.001, -1, 0.01); break;
       case "iso_back": dir.set(-0.75, 0.48, -0.78); break; default: dir.set(0.75, 0.48, 0.78); break;
     }
     dir.normalize(); camera.position.copy(center).addScaledVector(dir, dist); controls.target.copy(center); controls.update();
@@ -259,28 +282,142 @@
     sse.addEventListener("reload", async (ev) => { let p = {}; try { p = JSON.parse(ev.data || "{}"); } catch {} if (p.filePath || currentFilePath) await loadModelFile(p.filePath || currentFilePath, true); });
     sse.addEventListener("capture", async (ev) => { let req = {}; try { req = JSON.parse(ev.data || "{}"); } catch {} await handleCaptureRequest(req); });
   }
+  const MULTI_VIEWS = [
+    { angle: "iso", label: "ISO (FRONT-RIGHT)" },
+    { angle: "front", label: "FRONT" },
+    { angle: "back", label: "BACK" },
+    { angle: "top", label: "TOP" },
+    { angle: "iso_back", label: "ISO (BACK-LEFT)" },
+    { angle: "left", label: "LEFT" },
+    { angle: "right", label: "RIGHT" },
+    { angle: "bottom", label: "BOTTOM" },
+  ];
+  function getAvailableParts() {
+    if (!modelRoot) return [];
+    const seen = new Set();
+    const names = [];
+    for (const child of modelRoot.children) {
+      if (child && child.name && !seen.has(child.name)) {
+        seen.add(child.name);
+        names.push(child.name);
+      }
+    }
+    return names;
+  }
+  function applyIsolation(isolateName) {
+    const savedVis = new Map();
+    modelRoot.traverse((obj) => { savedVis.set(obj, obj.visible); });
+    const restore = () => { for (const [obj, vis] of savedVis.entries()) obj.visible = vis; };
+    if (!isolateName) return restore;
+    const targetLower = String(isolateName).trim().toLowerCase();
+    const exactMatches = [];
+    const ciMatches = [];
+    modelRoot.traverse((obj) => {
+      if (obj === modelRoot || !obj.name) return;
+      if (obj.name === isolateName) exactMatches.push(obj);
+      else if (obj.name.toLowerCase() === targetLower) ciMatches.push(obj);
+    });
+    const matches = exactMatches.length > 0 ? exactMatches : ciMatches;
+    if (matches.length === 0) {
+      restore();
+      const avail = getAvailableParts();
+      throw new Error(`Element/group "${isolateName}" not found. Available parts: ${avail.join(", ") || "(none)"}`);
+    }
+    modelRoot.traverse((obj) => { if (obj !== modelRoot) obj.visible = false; });
+    for (const m of matches) {
+      let cur = m;
+      while (cur && cur !== modelRoot) { cur.visible = true; cur = cur.parent; }
+      m.traverse((desc) => { desc.visible = true; });
+    }
+    return restore;
+  }
   async function handleCaptureRequest(req) {
     if (!req.requestId) return;
+    let restoreIsolation = null;
     try {
       if (req.reload && currentFilePath) await loadModelFile(currentFilePath, true);
       const savedPos = camera.position.clone(), savedTarget = controls.target.clone(), savedWire = wireframe, savedGrid = showGrid, savedPlaying = isPlaying, savedTime = currentTime, savedClipIdx = activeClipIndex, savedMode = viewMode;
+      const savedBg = scene.background ? scene.background.clone() : null;
+      const savedAspect = camera.aspect, savedPixelRatio = renderer.getPixelRatio();
       if (savedMode !== "3d") setViewMode("3d");
       if (req.wireframe !== undefined) setWireframeState(Boolean(req.wireframe));
-      if (req.grid !== undefined) setGridState(Boolean(req.grid));
       if (req.animation && loadedModel && animations.length > 0) {
         const clipIdx = animations.findIndex((c) => c.name.toLowerCase() === String(req.animation).toLowerCase());
         if (clipIdx >= 0) { isPlaying = false; loadedModel.applyAnimationFrame(animations[clipIdx], Number(req.time || 0)); }
       }
-      if (req.angle && req.angle !== "current") setCameraPreset(req.angle);
-      controls.update(); renderer.render(scene, camera);
-      const dataUrl = renderer.domElement.toDataURL("image/png");
+      const isolateName = req.isolate || req.group || req.element || "";
+      restoreIsolation = applyIsolation(isolateName);
+      const bounds = computeVisibleBounds(modelRoot);
+      const reqAngle = req.angle === undefined || req.angle === null || req.angle === "" ? "all" : String(req.angle).toLowerCase();
+      const isMultiView = reqAngle === "all" || reqAngle === "multiview";
+
+      let dataUrl, outWidth, outHeight;
+      if (isMultiView) {
+        const cellSize = Math.min(Math.max(Number(req.cellSize) || 448, 256), 640);
+        const cols = 4, rows = 2;
+        outWidth = cellSize * cols; outHeight = cellSize * rows;
+        const composite = document.createElement("canvas");
+        composite.width = outWidth; composite.height = outHeight;
+        const ctx = composite.getContext("2d");
+        ctx.fillStyle = "#16181d";
+        ctx.fillRect(0, 0, outWidth, outHeight);
+
+        scene.background = new THREE.Color(0x16181d);
+        setGridState(req.grid === true);
+        renderer.setPixelRatio(1);
+        renderer.setSize(cellSize, cellSize, false);
+        camera.aspect = 1;
+        camera.updateProjectionMatrix();
+
+        for (let i = 0; i < MULTI_VIEWS.length; i++) {
+          const v = MULTI_VIEWS[i];
+          const col = i % cols, row = Math.floor(i / cols);
+          const x = col * cellSize, y = row * cellSize;
+          setCameraPreset(v.angle, bounds);
+          controls.update();
+          renderer.render(scene, camera);
+          ctx.drawImage(renderer.domElement, x, y, cellSize, cellSize);
+
+          ctx.strokeStyle = "#2b303c";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+
+          const labelText = isolateName && i === 0 ? `${v.label} [${isolateName}]` : v.label;
+          ctx.font = "bold 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+          const textW = ctx.measureText(labelText).width;
+          ctx.fillStyle = "rgba(15, 17, 22, 0.82)";
+          ctx.fillRect(x + 8, y + 8, textW + 14, 24);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 8, y + 8, textW + 14, 24);
+          ctx.fillStyle = "#f1f5f9";
+          ctx.textBaseline = "middle";
+          ctx.fillText(labelText, x + 15, y + 20);
+        }
+        dataUrl = composite.toDataURL("image/png");
+      } else {
+        if (req.grid !== undefined) setGridState(Boolean(req.grid));
+        if (reqAngle !== "current") setCameraPreset(req.angle, bounds);
+        controls.update(); renderer.render(scene, camera);
+        dataUrl = renderer.domElement.toDataURL("image/png");
+        outWidth = renderer.domElement.width;
+        outHeight = renderer.domElement.height;
+      }
+
+      if (restoreIsolation) { restoreIsolation(); restoreIsolation = null; }
+      renderer.setPixelRatio(savedPixelRatio);
+      camera.aspect = savedAspect;
+      camera.updateProjectionMatrix();
+      handleResize();
+      if (savedBg) scene.background = savedBg;
       camera.position.copy(savedPos); controls.target.copy(savedTarget); controls.update();
       setWireframeState(savedWire); setGridState(savedGrid);
       if (loadedModel && animations.length > 0) { activeClipIndex = savedClipIdx; currentTime = savedTime; isPlaying = savedPlaying; loadedModel.applyAnimationFrame(animations[activeClipIndex], currentTime); }
       if (savedMode !== "3d") setViewMode(savedMode);
       renderer.render(scene, camera);
-      await fetch(`${BRIDGE_BASE}/capture-result`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: req.requestId, ok: true, filePath: currentFilePath, angle: req.angle || "current", width: renderer.domElement.width, height: renderer.domElement.height, dataUrl }) });
+      await fetch(`${BRIDGE_BASE}/capture-result`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: req.requestId, ok: true, filePath: currentFilePath, angle: reqAngle, isolate: isolateName || undefined, availableParts: getAvailableParts(), width: outWidth, height: outHeight, dataUrl }) });
     } catch (err) {
+      if (restoreIsolation) { try { restoreIsolation(); } catch {} }
       await fetch(`${BRIDGE_BASE}/capture-result`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: req.requestId, ok: false, error: err && err.message ? err.message : "Capture failed" }) }).catch(() => {});
     }
   }

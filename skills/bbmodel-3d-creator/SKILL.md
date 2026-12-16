@@ -2,13 +2,14 @@
 version: 1.0.1
 name: bbmodel-3d-creator
 description: >-
-  MANDATORY SKILL FOR 3D .bbmodel MODELING, TEXTURING & ANIMATION:
-  Use whenever the user asks to create, design, texture, rig, or animate a 3D model (.bbmodel)
-  in TauCode IDE. Enforces confirmation & modular breakdown, per-object low-poly reference images,
-  strict 1:1 visual fidelity to the reference image (zero-laziness geometry & rich layered pixel-art
-  textures), token-efficient batch modeling (bb_build_part / bb_paint_batch), strict anti-Z-fighting
-  and non-overlapping UV texture rules, side-by-side viewport screenshot QA refinement, and final
-  scene assembly via bb_merge_models.
+  MANDATORY SKILL FOR 3D .bbmodel MODELING, TEXTURING, ANIMATION & 3D FORMAT CONVERSION/EXPORT:
+  Use whenever the user asks to create, design, texture, rig, animate, or convert/export a 3D model
+  (.bbmodel) to standard 3D formats (.glb, .gltf, .obj, .stl) in TauCode IDE. Enforces confirmation
+  & modular breakdown, per-object low-poly reference images, strict 1:1 visual fidelity to the
+  reference image (zero-laziness geometry & rich layered pixel-art textures), token-efficient batch
+  modeling (bb_build_part / bb_paint_batch), strict anti-Z-fighting and non-overlapping UV texture
+  rules, side-by-side viewport screenshot QA refinement, final scene assembly via bb_merge_models,
+  and lossless multi-format export via bb_export_model.
 ---
 
 # Blockbench 3D Studio (`.bbmodel`) — AI Creation Runbook
@@ -19,22 +20,30 @@ description: >-
 > - **NEVER** read, list, or inspect `taucode.blockbench` source files (`mcp/*`, `viewer/*`). Use the Quick-Reference below directly.
 > - **ADAPTIVE SUBAGENT EFFORT**: Keep `Model: "inherit"` (the user's max model) for reference analysis, hero modeling/texturing, and visual QA; only use `Model: "flash"` when delegating simple mechanical steps (e.g., merging).
 
-## Phase 0: Mandatory Confirmation & Modular Breakdown Gate
+## Phase 0: Mandatory Confirmation, Reference Mode & Modular Breakdown Gate
 1. **Extension Confirmation**: Whenever the user asks to **create a 3D model** OR a **project requires a 3D model** (and has not explicitly requested `.bbmodel` / Blockbench 3D Studio), **ask the user first** whether they want to use **Blockbench 3D Studio (`.bbmodel`)**.
-2. **Multi-Element Modular Breakdown Check**: If the 3D subject has distinct secondary elements (e.g., fighter jets/helicopters on an aircraft carrier; cars/characters around a building), **ask the user** whether they want them built as **modular separate parts** (each object gets its own reference image + `.bbmodel` inside `<subject>_parts/`, then assembled into `<subject>.bbmodel`) or as a single simple `.bbmodel`.
-3. Wait for the user's answer before calling `bbmodel-mcp-server` tools.
+2. **Multi-Element Modular Breakdown Check**: If the 3D subject has distinct secondary elements (e.g., fighter jets/helicopters on an aircraft carrier; cars/characters around a building), **ask the user** whether they want them built as **modular separate parts** (each object gets its own reference + `.bbmodel` inside `<subject>_parts/`, then assembled into `<subject>.bbmodel`) or as a single simple `.bbmodel`.
+3. **Reference Mode Check (skip if user already provided a reference image)**: Ask the user whether they want to use:
+   - **Reference Image** (generate a dedicated low-poly reference image for each object)
+   - **Reference Description** (create a detailed textual visual blueprint without generating images)
+   - **None** (build directly from the prompt with no reference image or extra reference description)
+4. Wait for the user's answer before calling `image-generator` or `bbmodel-mcp-server` tools.
 
-## Phase 1: Mandatory Per-Object Reference Image & Detailed Visual Deconstruction
-- **Path A — Text description only (no image)**:
+## Phase 1: Per-Object Reference & Visual Deconstruction
+- **Path A — User chose Reference Image**:
   - **ONE REFERENCE IMAGE PER OBJECT**: Invoke `image-generator` to generate **EXACTLY ONE (1) dedicated low-poly Blockbench-style reference image for EACH individual object** (1 per object, never v2/v3 duplicates). State explicitly: *"Generate EXACTLY ONE image of this single object isolated on a dark charcoal background and return its file path immediately. Do NOT generate multiple variations."*
   - Follow [references/style-prompt-guide.md](references/style-prompt-guide.md).
-- **Path B — User provided a reference image**:
-  - Do NOT regenerate; use the user's image directly.
-- **MANDATORY VISUAL INSPECTION (`read_file`) BEFORE MODELING**:
-  - Always inspect the reference image with `read_file` and internally inventory **every visible detail** before creating any cubes:
+  - Inspect the generated image with `read_file` before modeling.
+  - **Retry on Server Overload & Automatic Fallback on Failure**: If `image-generator` fails due to server overload, rate limit, timeout, or transient server error, **retry up to 3 attempts total** (wait briefly between retries if needed). If all 3 attempts fail (or if it fails with a non-transient error / is unavailable / produces no valid image file), **do NOT stop or abort** — briefly note the fallback and **automatically switch to Path B (Reference Description)** for that object.
+- **Path B — User chose Reference Description (or automatic fallback from Path A)**:
+  - Before creating any cubes, write a concise **Visual Reference Blueprint** for each object detailing:
     1. **Exact Silhouette & Proportions**: relative sizes of head/torso/abdomen/hull/roof, exact stance/posture, angles of limbs/wings/appendages, tapering tips, and any intentional asymmetry.
     2. **Every Structural & Micro Detail**: articulated multi-segment limbs (e.g., coxa/femur/tibia/tarsus joints with joint collars), fangs/mandibles/claws, layered armor plates, exposed bones/ribs, cracks/wounds, dripping ooze/slime, trims, rivets, vents, antennas, glowing nodes.
-    3. **Full Pixel-Art Palette & Surface Patterns**: exact base hues, dark crevice shades, weathered/mossy/dirty mottling, bone/metal highlights, bands/stripes on limbs, face/eye layout, and glowing accents.
+    3. **Full Pixel-Art Palette & Surface Patterns**: exact hex base hues, dark crevice shades, weathered/mossy/dirty mottling, bone/metal highlights, bands/stripes on limbs, face/eye layout, and glowing accents.
+- **Path C — User chose None**:
+  - Skip image generation and skip writing a separate reference blueprint; proceed directly to Phase 2 & 3 using the user's prompt while still enforcing high-density sculpted geometry and rich layered pixel-art textures.
+- **Path D — User provided a reference image**:
+  - Do NOT regenerate; inspect the user's image directly with `read_file` and inventory silhouette, structural details, and palette before modeling.
 
 ## Phase 2 & 3: High-Fidelity Build, Live-View & Rich Pixel-Art Texturing
 - **Folder Organization (Modular Mode)**: Save individual parts in `<workspace>/<subject>_parts/<object_name>.bbmodel`.
@@ -64,21 +73,40 @@ description: >-
   4. **Batch Execution**: Build and paint in **1–2 rich batch calls** (`bb_build_part` with `auditFix: true`, plus `bb_paint_batch` if needed for intricate per-face pixel art) so you stay fast while delivering maximum visual fidelity.
   5. **Animations (ONLY IF EXPLICITLY REQUESTED)**: Do **NOT** create any animations unless the user explicitly asks for them. Leave `animations: []` by default.
 
-## Phase 3.5: Mandatory Side-by-Side Visual QA & Refinement Pass
-1. Capture viewport screenshots with `bb_capture_viewport`:
-   - Hero / standalone model: capture **`"iso"`**, **`"front"`**, and **`"top"`** (plus `"left"` if side details matter).
-   - Small secondary prop: capture **`"iso"`**.
-2. Open the captured screenshot(s) with `read_file` and **compare them directly side-by-side against the reference image**.
-3. Run a ruthless fidelity checklist:
-   - Do the **overall proportions, posture, and silhouette** match the reference?
+## Phase 3.5: Mandatory All-Direction & Per-Element Visual QA
+1. **EVERY individual element/part MUST be verified before merging**:
+   - For **EACH** `.bbmodel` part (both hero models AND every secondary prop in `<subject>_parts/`), call `bb_capture_viewport({ filePath })` (which defaults to `angle: "all"` — an 8-direction labeled composite render: `ISO`, `FRONT`, `BACK`, `TOP`, `ISO BACK`, `LEFT`, `RIGHT`, `BOTTOM`).
+   - If a `.bbmodel` contains multiple distinct groups/elements inside a single file, also pass `perElement: true` (or `isolate: "<groupName>"`) so **every separate element** is rendered in isolation from all 8 directions.
+2. Open the captured 8-direction render(s) with `read_file` (or inspect the returned image directly) and **compare every angle directly side-by-side against that element's generated reference image**.
+3. Run a ruthless fidelity checklist across **all 8 directions**:
+   - Do the **overall proportions, posture, and silhouette** match the reference image from front, back, left, right, top, and bottom?
+   - Are there **any wrong, misplaced, floating, or detached pieces** visible from the back, sides, top, or bottom?
    - Is the **geometric density high enough** (no bare rectangular boxes where the reference has stepped/beveled edges, layered armor/carapace, protruding bones/ribs, joint cuffs, micro-attachments, fangs, or asymmetric reliefs)?
    - Is **every visible detail** present (micro-geometry, asymmetry, limbs/joints, face, trims, glowing/organic parts)?
    - Do the **textures** match the reference's pixel-art richness, color tones, weathering, and patterns — with **zero** flat untextured surfaces, **zero** Z-fighting, and **zero** UV overlap?
-4. **If ANY part looks too blocky/sparse, simplified, flat, or off-color**: perform a targeted **geometry + texture refinement pass** (`bb_add_cubes` + `bb_auto_pack_uv` + `bb_paint_batch` + `bb_audit_model(fix: true)`), then re-capture `"iso"` to verify the fix before finishing.
+4. **If ANY part looks wrong, sparse, simplified, flat, detached, or doesn't match the reference image**: perform a targeted **geometry + texture refinement pass** (`bb_add_cubes` + `bb_auto_pack_uv` + `bb_paint_batch` + `bb_audit_model(fix: true)`), then re-run `bb_capture_viewport({ filePath })` (all 8 directions) to verify the fix before moving on or merging.
 
 ## Phase 4: Final Scene Assembly (Modular Mode)
-1. Call `bb_merge_models` to combine all parts from `<subject>_parts/` into `<workspace>/<subject>.bbmodel` with exact `offset`, `scale`, and `rotation`.
-2. Open `<workspace>/<subject>.bbmodel` in TauCode (`tabs.cjs open editor "<combined-path>"`) and verify with `bb_capture_viewport` (`"iso"`, `"front"`, `"top"`).
+1. Only **after every separate element** in `<subject>_parts/` has passed its 8-direction visual QA against its reference image, call `bb_merge_models` to combine all parts into `<workspace>/<subject>.bbmodel` with exact `offset`, `scale`, and `rotation`.
+2. Open `<workspace>/<subject>.bbmodel` in TauCode (`tabs.cjs open editor "<combined-path>"`) and verify the assembled scene with `bb_capture_viewport({ filePath: "<combined-path>", perElement: true })` (8-direction full render + 8-direction per-element isolated renders) to confirm all joined parts align cleanly without wrong pieces or overlaps.
+
+## Exporting & Converting `.bbmodel` to Standard 3D Formats (`bb_export_model`)
+Whenever the user asks to convert or export a `.bbmodel` file (no need to run Phases 0–4 for pure conversion requests), call `bb_export_model` directly:
+- **Supported formats**:
+  - `glb` *(default / recommended)* — glTF 2.0 binary with lossless embedded pixel-art PNG textures (`NearestFilter`, accurate `alphaMode`) and full animations (Molang, Catmull-Rom, Step, ZYX Euler → Quaternion continuity).
+  - `gltf` — self-contained glTF 2.0 JSON with embedded textures and animations.
+  - `obj` — Wavefront `.obj` + `.mtl` + lossless `.png` textures (static mesh, no animations).
+  - `stl` — Binary `.stl` for 3D printing / CAD (static geometry only).
+- **Available options**:
+  - `filePath` *(required)*: source `.bbmodel` path.
+  - `format`: `"glb" | "gltf" | "obj" | "stl"` (inferred from `outputPath` if omitted; defaults to `"glb"`).
+  - `outputPath`: optional custom destination path (defaults to same folder as `filePath`).
+  - `scale`: custom scale multiplier (default `1`).
+  - `fps`: animation baking FPS for Molang/splines (default `60`).
+  - `includeTextures`: `true` (default) or `false` (export untextured).
+  - `includeAnimations`: `true` (default) or `false` (static export).
+  - `animation`: export **only** a specific animation clip by name.
+  - `splitAnimations`: when `true` and the model has multiple animations, writes one separate file per animation (`<name>_<anim>.<ext>`).
 
 ## MCP Tool Quick-Reference (`ServerName: "bbmodel-mcp-server"`)
 - `bb_create_model`: `{ filePath, name, modelFormat?: "free", resolutionWidth?: 128, resolutionHeight?: 128 }`
@@ -94,5 +122,6 @@ description: >-
 - `bb_create_animation` / `bb_add_keyframes` / `bb_apply_animation_preset` *(ONLY if user explicitly requests animations)*
 - `bb_audit_model`: `{ filePath, fix?: true, fixUv?: false }`
 - `bb_merge_models`: `{ outputPath, name?, parts: [{ filePath, groupName?, offset?, scale?, rotation? }] }`
-- `bb_inspect_model` / `bb_list_open_viewers` / `bb_export_model`
-- `bb_capture_viewport`: `{ filePath?, angle?: "iso"|"front"|"back"|"left"|"right"|"top"|"bottom"|"current", animation?, time?, wireframe?, grid?, reload?: true }`
+- `bb_inspect_model` / `bb_list_open_viewers`
+- `bb_export_model`: `{ filePath, format?: "glb"|"gltf"|"obj"|"stl", outputPath?, scale?: 1, fps?: 60, includeTextures?: true, includeAnimations?: true, animation?: string, splitAnimations?: false }`
+- `bb_capture_viewport`: `{ filePath?, angle?: "all"|"iso"|"iso_back"|"front"|"back"|"left"|"right"|"top"|"bottom"|"current", isolate?: string, perElement?: boolean, cellSize?: number, animation?, time?, wireframe?, grid?, reload?: true }` *(defaults to `"all"` 8-direction composite render)*

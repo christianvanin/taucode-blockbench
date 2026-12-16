@@ -2,7 +2,7 @@
   "id": "taucode.blockbench",
   "name": "blockbench",
   "displayName": "Blockbench 3D Studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
   "descriptionI18n": {
     "en": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
@@ -29,6 +29,83 @@
         "singleton": false,
         "showInNewTabMenu": false,
         "showInSettings": false
+      }
+    ],
+    "overlays": [
+      {
+        "id": "bbmodel-converter",
+        "title": "Blockbench Converter Worker",
+        "placement": "background",
+        "entry": "converter/index.html",
+        "defaultVisible": true,
+        "pointerEvents": "none",
+        "zIndex": -1
+      }
+    ],
+    "contextMenus": [
+      {
+        "id": "convert-bbmodel-glb",
+        "title": "GLB (.glb)",
+        "submenu": "Convert",
+        "submenuI18n": {
+          "en": "Convert",
+          "it": "Converti",
+          "fr": "Convertir",
+          "de": "Konvertieren",
+          "es": "Convertir"
+        },
+        "target": "file",
+        "fileExtensions": [".bbmodel", ".bbmodels"],
+        "action": "command:convert",
+        "params": { "format": "glb" }
+      },
+      {
+        "id": "convert-bbmodel-gltf",
+        "title": "glTF (.gltf)",
+        "submenu": "Convert",
+        "submenuI18n": {
+          "en": "Convert",
+          "it": "Converti",
+          "fr": "Convertir",
+          "de": "Konvertieren",
+          "es": "Convertir"
+        },
+        "target": "file",
+        "fileExtensions": [".bbmodel", ".bbmodels"],
+        "action": "command:convert",
+        "params": { "format": "gltf" }
+      },
+      {
+        "id": "convert-bbmodel-obj",
+        "title": "OBJ + MTL (.obj)",
+        "submenu": "Convert",
+        "submenuI18n": {
+          "en": "Convert",
+          "it": "Converti",
+          "fr": "Convertir",
+          "de": "Konvertieren",
+          "es": "Convertir"
+        },
+        "target": "file",
+        "fileExtensions": [".bbmodel", ".bbmodels"],
+        "action": "command:convert",
+        "params": { "format": "obj" }
+      },
+      {
+        "id": "convert-bbmodel-stl",
+        "title": "STL (.stl)",
+        "submenu": "Convert",
+        "submenuI18n": {
+          "en": "Convert",
+          "it": "Converti",
+          "fr": "Convertir",
+          "de": "Konvertieren",
+          "es": "Convertir"
+        },
+        "target": "file",
+        "fileExtensions": [".bbmodel", ".bbmodels"],
+        "action": "command:convert",
+        "params": { "format": "stl" }
       }
     ],
     "skills": [
