@@ -88,7 +88,7 @@
     return clean || `anim_${idx + 1}`;
   }
 
-  async function convertImmediately(filePath, format) {
+  async function convertImmediately(filePath, format, params) {
     const fmt = String(format || "glb").toLowerCase();
     const outDir = dirOf(filePath);
     const stem = stemOf(filePath);
@@ -255,6 +255,52 @@
           message: `${tr("doneSingle")}: ${stlFileName}`,
           description: `${result.stats.triangles} tris`,
         });
+        return;
+      }
+
+      if (fmt === "png") {
+        const pngFileName = `${stem}.png`;
+        const result = await window.BBModelRenderExporters.exportPNG(data, {
+          view: "three-quarter",
+          size: 1600,
+          white: false,
+        });
+        const w = await requestHost("taucode:fsWriteFile", {
+          path: joinOut(pngFileName),
+          content: result.base64,
+          encoding: "base64",
+        });
+        if (!w || !w.ok) throw new Error((w && w.error) || "PNG write failed");
+
+        postToHost("taucode:notify", {
+          level: "success",
+          message: `${tr("doneSingle")}: ${pngFileName}`,
+          description: `${result.width}x${result.height} · ${result.triangles} tris · three-quarter`,
+        });
+        return;
+      }
+
+      if (fmt === "svg") {
+        const style = (params && params.style) || "shaded";
+        const svgFileName = style === "shaded" ? `${stem}.svg` : `${stem}_${style}.svg`;
+        const result = await window.BBModelRenderExporters.exportSVG(data, {
+          view: "three-quarter",
+          size: 1600,
+          style,
+          white: false,
+        });
+        const w = await requestHost("taucode:fsWriteFile", {
+          path: joinOut(svgFileName),
+          content: result.svgText,
+          encoding: "utf8",
+        });
+        if (!w || !w.ok) throw new Error((w && w.error) || "SVG write failed");
+
+        postToHost("taucode:notify", {
+          level: "success",
+          message: `${tr("doneSingle")}: ${svgFileName}`,
+          description: `${result.style} · ${result.groups} parts · ${result.faces} faces`,
+        });
       }
     } catch (err) {
       postToHost("taucode:notify", {
@@ -279,8 +325,9 @@
       return;
     }
     if (type === "taucode:contextAction" && payload && payload.context && payload.context.filePath) {
-      const format = (payload.context.params && payload.context.params.format) || "glb";
-      void convertImmediately(payload.context.filePath, format);
+      const params = payload.context.params || {};
+      const format = params.format || "glb";
+      void convertImmediately(payload.context.filePath, format, params);
       return;
     }
     if (type === "taucode:fsResponse" && payload && payload.requestId) {
