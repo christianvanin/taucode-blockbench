@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'"
+  />
+  <!-- SPDX-License-Identifier: GPL-3.0-only -->
+  <title>Assembly viewer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px "Segoe UI",
+        sans-serif;
+      color: #153344;
+      background: #f7f7f2;
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+    }
+    header,
+    footer,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    footer {
+      padding: 16px 24px;
+    }
+    header {
+      background: #123341;
+      color: white;
+    }
+    h1 {
+      font-size: 21px;
+      margin: 2px 0;
+      letter-spacing: -0.6px;
+    }
+    small,
+    .label {
+      font:
+        bold 11px Consolas,
+        monospace;
+      text-transform: uppercase;
+      letter-spacing: 1.6px;
+    }
+    small {
+      color: #84ded3;
+    }
+    .logo {
+      width: 42px;
+      height: 42px;
+      color: #8feadd;
+    }
+    button,
+    select {
+      font: 600 14px "Segoe UI";
+      padding: 9px 14px;
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid #bbcdcd;
+      background: #fff;
+      color: inherit;
+    }
+    button:hover,
+    select:hover {
+      background: #e1f6f0;
+    }
+    button:active {
+      transform: translateY(1px);
+    }
+    button:focus-visible {
+      outline: 3px solid #ec7e42;
+    }
+    #save {
+      margin-left: auto;
+      background: #164859;
+      color: #fff;
+      border-color: #5b8993;
+    }
+    #save:hover {
+      background: #236272;
+    }
+    main {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 246px;
+    }
+    #stage {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at center, #ffffff99, #bad9db55),
+        radial-gradient(#a6bfc3 1px, transparent 1px) 0 0/19px 19px,
+        #ebf2f0;
+    }
+    canvas {
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    nav {
+      position: absolute;
+      top: 18px;
+      left: 20px;
+      gap: 4px;
+      padding: 4px;
+      background: #fffffff2;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px #19434f15;
+    }
+    nav button {
+      border: 0;
+      padding: 7px 13px;
+      font-size: 13px;
+    }
+    nav button.active {
+      color: white;
+      background: #126562;
+    }
+    #hint {
+      position: absolute;
+      bottom: 13px;
+      left: 18px;
+      font-size: 12px;
+      background: #f6faf8df;
+      padding: 6px 10px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    aside {
+      overflow: auto;
+      padding: 22px 18px;
+      background: #fdfdf9;
+      border-left: 1px solid #c9d8d6;
+    }
+    .label {
+      color: #477174;
+    }
+    .row {
+      justify-content: space-between;
+    }
+    #all {
+      padding: 3px 7px;
+      font-size: 12px;
+    }
+    #parts {
+      margin: 14px 0;
+    }
+    label {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+      padding: 7px 0;
+    }
+    input {
+      accent-color: #117676;
+      margin: 0;
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+    }
+    #parts span {
+      margin-left: auto;
+      color: #59727b;
+      font: 12px Consolas;
+    }
+    #stats {
+      font-size: 12px;
+      color: #4d6870;
+      margin-top: 14px;
+    }
+    #motion {
+      border-top: 1px solid #cfdbd8;
+      padding-top: 12px;
+    }
+    select {
+      max-width: 100%;
+    }
+    footer {
+      border-top: 1px solid #c0d1cc;
+      flex-wrap: wrap;
+      background: white;
+    }
+    #play {
+      background: #f9b449;
+      border-color: #e7a43f;
+      color: #142f3c;
+      min-width: 149px;
+    }
+    #play:hover {
+      background: #ffca75;
+    }
+    .track {
+      flex: 1;
+      min-width: 160px;
+      display: grid;
+      gap: 7px;
+    }
+    #slide {
+      width: 100%;
+    }
+    output {
+      font: 12px Consolas;
+    }
+    @media (max-width: 760px) {
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr auto;
+      }
+      aside {
+        padding: 7px 13px;
+        max-height: 116px;
+      }
+      #parts {
+        display: flex;
+        gap: 15px;
+        margin: 2px 0;
+        overflow: auto;
+      }
+      #parts label {
+        white-space: nowrap;
+      }
+      #parts span,
+      #stats,
+      #hint,
+      .logo {
+        display: none;
+      }
+      header,
+      footer {
+        padding: 9px;
+        gap: 6px;
+      }
+      button,
+      select {
+        padding: 7px;
+        font-size: 12px;
+      }
+      h1 {
+        font-size: 16px;
+      }
+      nav {
+        top: 5px;
+        left: 5px;
+      }
+      nav button {
+        padding: 6px;
+      }
+      #motion {
+        display: flex;
+        gap: 10px;
+        padding-top: 3px;
+      }
+      #play {
+        min-width: 105px;
+      }
+    }
+  </style>
+  <header>
+    <svg class="logo" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4">
+      <path d="M4 14 24 3 44 14 24 25Z M4 22 24 33 44 22M4 30 24 41 44 30" />
+    </svg>
+    <div>
+      <small id="series">Assembly studio</small>
+      <h1 id="title">Loading model…</h1>
+    </div>
+    <button id="save">↓ Save PNG</button>
+  </header>
+  <main>
+    <section id="stage">
+      <nav id="views"></nav>
+      <div id="hint">Drag to rotate　·　Right-drag to pan　·　Middle-drag to roll　·　Scroll to zoom</div>
+    </section>
+    <aside>
+      <div class="row">
+        <div class="label">Parts</div>
+        <button id="all">Show all</button>
+      </div>
+      <div id="parts"></div>
+      <div id="motion" hidden>
+        <select aria-label="Model animation" id="clips"></select
+        ><label><input id="animate" type="checkbox" />Play motion</label>
+      </div>
+      <div id="stats"></div>
+    </aside>
+  </main>
+  <footer>
+    <button id="play">▶ Play assembly</button><button id="explode">Explode</button>
+    <div class="track">
+      <div class="row"><span class="label" id="phase">Assembled</span><output id="value"></output></div>
+      <input id="slide" type="range" min="0" max="1000" value="1000" aria-label="Assembly position" />
+    </div>
+    <button id="reset">Reset</button>
+  </footer>
+  <script>
+    /*THREE*/
+  </script>
+  <script>
+    /*LOADER*/
+  </script>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      T = window.THREE,
+      V = (...v) => new T.Vector3(...v);
+    async function boot() {
+      const { model, title } = JSON.parse(
+        new TextDecoder().decode(Uint8Array.from(atob("MODEL64"), (c) => c.charCodeAt(0))),
+      );
+      document.title = $("title").textContent = title;
+
+      const result = await BBModelLoader.load(T, model),
+        root = result.scene,
+        stage = $("stage");
+      const scene = new T.Scene(),
+        cam = new T.OrthographicCamera(),
+        renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+      stage.append(renderer.domElement);
+      scene.add(root);
+      const bounds = new T.Box3().setFromObject(root),
+        center = bounds.getCenter(V()),
+        dim = bounds.getSize(V()),
+        scale = Math.max(...dim.toArray());
+      if (!(scale > 0)) throw Error("No visible geometry");
+      const key = new T.DirectionalLight(0xffefd9, 2.05);
+      key.position.set(-3, 6, 4);
+      const rim = new T.DirectionalLight(0xd3f4ff, 1.3);
+      rim.position.set(5, 3, -4);
+      scene.add(key, rim, new T.HemisphereLight(0xfffafa, 0xccdde8, 1.75));
+      root.traverse((o) => {
+        if (o.isMesh) {
+          o.material.transparent = false;
+          o.material.side = T.DoubleSide;
+          if (o.material.map) o.material.map.colorSpace = T.SRGBColorSpace;
+        }
+      });
+      const canvas = renderer.domElement,
+        target = center.clone(),
+        pointers = new Map();
+      let zoom = 1,
+        autoFit = true;
+      function refit() {
+        cam.zoom = zoom * (autoFit ? 1 - 0.46 * (1 - progress * progress * (3 - 2 * progress)) : 1);
+        cam.updateProjectionMatrix();
+        dirty = true;
+      }
+      function manual() {
+        if (autoFit) {
+          zoom = cam.zoom;
+          autoFit = false;
+        }
+        view = "Custom";
+        for (const b of $("views").children) b.classList.remove("active");
+      }
+      function pan(x, y) {
+        const unit = (cam.top - cam.bottom) / cam.zoom / canvas.clientHeight;
+        const v = V(-x * unit, y * unit, 0).applyQuaternion(cam.quaternion);
+        cam.position.add(v);
+        target.add(v);
+      }
+      function magnify(k) {
+        zoom = Math.min(60, Math.max(0.08, zoom * k));
+        refit();
+      }
+      canvas.oncontextmenu = (e) => e.preventDefault();
+      canvas.onpointerdown = (e) => {
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
+      };
+      canvas.onpointerup =
+        canvas.onpointercancel =
+        canvas.onlostpointercapture =
+          (e) => pointers.delete(e.pointerId);
+      canvas.onpointermove = (e) => {
+        const p = pointers.get(e.pointerId);
+        if (!p) return;
+        const x = e.clientX,
+          y = e.clientY,
+          dx = x - p.x,
+          dy = y - p.y;
+        if (!dx && !dy) return;
+        manual();
+        const q = Array.from(pointers.values()).find((a) => a !== p);
+        if (q) {
+          const ratio = Math.hypot(x - q.x, y - q.y) / Math.max(1, Math.hypot(p.x - q.x, p.y - q.y));
+          pan(dx / 2, dy / 2);
+          magnify(ratio);
+        } else if (p.button === 2 || e.shiftKey) pan(dx, dy);
+        else {
+          const k = Math.PI / Math.min(canvas.clientWidth, canvas.clientHeight);
+          if (p.button === 1 || e.altKey) cam.rotateZ(-dx * k);
+          else {
+            cam.rotateY(-dx * k);
+            cam.rotateX(-dy * k);
+          }
+          cam.quaternion.normalize();
+          cam.position.copy(target).add(V(0, 0, scale * 4).applyQuaternion(cam.quaternion));
+        }
+        p.x = x;
+        p.y = y;
+        dirty = true;
+      };
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          manual();
+          magnify(Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0013)));
+        },
+        { passive: false },
+      );
+      canvas.ondblclick = () => pose("Home");
+      const draw = () => renderer.render(scene, cam);
+      let view = "Home",
+        dirty = true,
+        playing = false,
+        start = 0,
+        progress = 1;
+      function frame() {
+        const w = stage.clientWidth,
+          h = stage.clientHeight,
+          ratio = w / h;
+        const width = Math.max(scale * 1.29, scale * 1.45 * ratio);
+        cam.left = -width / 2;
+        cam.right = width / 2;
+        cam.top = width / ratio / 2;
+        cam.bottom = -cam.top;
+        cam.near = scale * 0.001;
+        cam.far = scale * 40;
+        cam.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+        renderer.setSize(w, h);
+        dirty = true;
+      }
+      const angles = { Home: [0.44, 0.46, 1], Front: [0, 0, 1], Top: [0, 1, 0.0001], Side: [1, 0, 0] };
+      function pose(name) {
+        view = name;
+        target.copy(center);
+        cam.position.copy(center).addScaledVector(V(...angles[name]).normalize(), scale * 4);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(target);
+        autoFit = true;
+        zoom = 1;
+        refit();
+        for (const b of $("views").children) b.classList.toggle("active", b.textContent === name);
+        dirty = true;
+      }
+      for (const name in angles) {
+        let b = document.createElement("button");
+        b.textContent = name;
+        b.onclick = () => pose(name);
+        $("views").append(b);
+      }
+      const rows = [],
+        moves = [];
+      function add(o, v, begin, length) {
+        moves.push({ o, v: V(...v).multiplyScalar(scale), begin, length, base: o.position.clone() });
+      }
+
+      root.children.forEach((o, i) => {
+        const box = new T.Box3().setFromObject(o),
+          c = box.getCenter(V()),
+          dir = c.clone().sub(center);
+        if (dir.length() < 0.0001) dir.set(Math.cos(i * 2.4), 0.5, Math.sin(i * 2.4));
+        const label = document.createElement("label"),
+          toggle = document.createElement("input"),
+          count = document.createElement("span");
+        toggle.type = "checkbox";
+        toggle.checked = o.visible;
+        toggle.onchange = () => {
+          o.visible = toggle.checked;
+          dirty = true;
+        };
+        count.textContent = o.children.length;
+        label.append(toggle, document.createTextNode(o.name || "Part " + (i + 1)), count);
+        $("parts").append(label);
+        rows.push({ o, toggle });
+        add(o, dir.normalize().multiplyScalar(0.23).toArray(), (0.68 * i) / root.children.length, 0.32);
+      });
+      $("all").onclick = () => {
+        for (const { o, toggle } of rows) o.visible = toggle.checked = true;
+        dirty = true;
+      };
+      $("stats").textContent = result.stats.triangleCount.toLocaleString() + " triangles · Offline";
+      if (result.animations.length) {
+        $("motion").hidden = false;
+        result.animations.forEach((a, i) => $("clips").add(new Option(a.name, i)));
+      }
+      $("animate").onchange = $("clips").onchange = () => (dirty = true);
+      function update(t) {
+        result.resetPose();
+        for (const m of moves) m.o.position.copy(m.base);
+        const clip = result.animations[+$("clips").value];
+        if (clip && $("animate").checked) result.applyAnimationFrame(clip, t % clip.duration);
+        for (const m of moves) {
+          const x = Math.min(1, Math.max(0, (progress - m.begin) / m.length)),
+            k = 1 - x * x * (3 - 2 * x);
+          if (m.o.parent !== root) m.o.position.copy(m.base);
+          else if (!result.animations.length || !$("animate").checked) m.o.position.copy(m.base);
+          m.o.position.addScaledVector(m.v, k);
+        }
+        draw();
+        dirty = false;
+      }
+      function set(p) {
+        progress = Math.max(0, Math.min(p, 1));
+        refit();
+        $("slide").value = Math.round(progress * 1000);
+        $("value").textContent = Math.round(progress * 100) + "%";
+        $("phase").textContent = progress === 1 ? "Assembled" : progress === 0 ? "Exploded" : "Assembly";
+        dirty = true;
+      }
+      function pause() {
+        playing = false;
+        $("play").textContent = progress > 0 && progress < 1 ? "▶ Resume" : "▶ Play assembly";
+      }
+      $("play").onclick = () => {
+        if (playing) return pause();
+        if (progress === 1) set(0);
+        start = performance.now() - progress * 7200;
+        playing = true;
+        $("play").textContent = "Ⅱ Pause";
+      };
+      $("slide").oninput = () => {
+        set(+$("slide").value / 1000);
+        pause();
+      };
+      $("explode").onclick = () => {
+        set(0);
+        pause();
+      };
+      $("reset").onclick = () => {
+        set(1);
+        pause();
+        $("animate").checked = false;
+        $("all").click();
+        pose("Home");
+      };
+      $("save").onclick = () => {
+        update(performance.now() / 1000);
+        renderer.domElement.toBlob((blob) => {
+          let a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "Model - " + view + ".png";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        });
+      };
+      function loop(now) {
+        if (playing) {
+          set((now - start) / 7200);
+          if (progress === 1) pause();
+        }
+        if (dirty || $("animate").checked) update(now / 1000);
+        requestAnimationFrame(loop);
+      }
+      new ResizeObserver(frame).observe(stage);
+      frame();
+      pose("Home");
+      set(1);
+      loop(performance.now());
+    }
+    boot().catch((e) => {
+      $("title").textContent = "Viewer error · " + e.message;
+      console.error(e);
+    });
+  </script>
+</html>
+
+<!--
+Three.js
+Copyright 2010-2026 Three.js Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Viewer and BBModelLoader source (GPL-3.0)
+https://github.com/christianvanin/taucode-blockbench
+-->
