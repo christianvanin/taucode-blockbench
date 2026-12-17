@@ -6,6 +6,7 @@ import { createEmptyModel, loadModelFile, saveModelFile, addGroup, addCubes, add
 import { exportModel } from "./lib/model-exporter.js";
 import { autoPackUv } from "./lib/uv-packer.js";
 import { createOrUpdateTexture, paintUvFace, paintUvBatch } from "./lib/texture-painter.js";
+import { pngTool, exportPng } from "./lib/png.js";
 import { createAnimation, addKeyframes, applyAnimationPreset } from "./lib/animation-builder.js";
 import { auditModel } from "./lib/geometry-auditor.js";
 
@@ -22,6 +23,7 @@ const TOOLS = [
   { name: "bb_add_mesh", description: "Add custom low-poly mesh.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, name: { type: "string" }, origin: { type: "array" }, rotation: { type: "array" }, group: { type: "string" }, vertices: { type: "object" }, faces: { type: "object" } }, required: ["filePath", "vertices", "faces"] } },
   { name: "bb_transform_elements", description: "Translate, duplicate or mirror elements.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, names: { type: "array" }, translate: { type: "array" }, mirrorX: { type: "boolean" }, duplicate: { type: "boolean" } }, required: ["filePath", "names"] } },
   { name: "bb_auto_pack_uv", description: "Auto-pack non-overlapping UVs.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, textureIndex: { type: "number" }, padding: { type: "number" }, texelDensity: { type: "number" } }, required: ["filePath"] } },
+  pngTool,
   { name: "bb_create_texture", description: "Create/update pixel-art texture.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, name: { type: "string" }, index: { type: "number" }, width: { type: "number" }, height: { type: "number" }, background: { type: "string" }, ops: { type: "array" } }, required: ["filePath"] } },
   { name: "bb_paint_uv_face", description: "Paint inside one cube's UV region.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, elementName: { type: "string" }, faces: { type: "array" }, ops: { type: "array" } }, required: ["filePath", "elementName", "ops"] } },
   { name: "bb_paint_batch", description: "Token-efficient batch painter: paint multiple elements/faces in ONE single call.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, items: { type: "array" } }, required: ["filePath", "items"] } },
@@ -77,6 +79,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "bb_add_mesh": { const m = loadModelFile(args.filePath), c = addMesh(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, mesh: c.name }) }] }; }
       case "bb_transform_elements": { const m = loadModelFile(args.filePath), a = transformElements(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, count: a.length }) }] }; }
       case "bb_auto_pack_uv": { const m = loadModelFile(args.filePath), r = autoPackUv(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, atlas: r.atlasSize, faces: r.packedFaces }) }] }; }
+      case "bb_export_png": {
+        const output = exportPng(loadModelFile(args.filePath), args);
+        return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...output }) }] };
+      }
       case "bb_create_texture": { const m = loadModelFile(args.filePath), r = createOrUpdateTexture(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, index: r.index, size: r.width }) }] }; }
       case "bb_paint_uv_face": { const m = loadModelFile(args.filePath), r = paintUvFace(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r }) }] }; }
       case "bb_paint_batch": { const m = loadModelFile(args.filePath), r = paintUvBatch(m, args.items || []); saveModelFile(args.filePath, m); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r, live: bridge.notifyReload(args.filePath) }) }] }; }

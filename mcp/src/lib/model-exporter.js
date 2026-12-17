@@ -172,7 +172,7 @@ function mulMat4(a, b) {
   return out;
 }
 
-function transformPoint(m, x, y, z) {
+export function transformPoint(m, x, y, z) {
   return [
     m[0] * x + m[4] * y + m[8] * z + m[12],
     m[1] * x + m[5] * y + m[9] * z + m[13],
@@ -336,7 +336,7 @@ function buildMeshPrimitives(el, texturesList, defaultRes, scale) {
   return { buckets, triCount };
 }
 
-function buildSceneGraph(data, scale) {
+export function buildSceneGraph(data, scale) {
   const defaultRes = { width: data.resolution?.width || 16, height: data.resolution?.height || 16 };
   const texturesList = Array.isArray(data.textures) ? data.textures : [];
   const elements = Array.isArray(data.elements) ? data.elements : [];
@@ -774,7 +774,7 @@ function packGLB(gltf, binBuffer) {
   return out;
 }
 
-function computeWorldMatrices(nodes) {
+export function computeWorldMatrices(nodes) {
   const mats = new Array(nodes.length);
   const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const visit = (idx, parent) => {
