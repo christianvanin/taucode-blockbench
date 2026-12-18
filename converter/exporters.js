@@ -1137,5 +1137,8 @@
     exportOBJ,
     exportSTL,
     uint8ArrayToBase64,
+    buildSceneGraph,
+    computeWorldMatrices,
+    transformPoint,
   };
 })(window);
