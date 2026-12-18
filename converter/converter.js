@@ -301,6 +301,64 @@
           message: `${tr("doneSingle")}: ${svgFileName}`,
           description: `${result.style} · ${result.groups} parts · ${result.faces} faces`,
         });
+        return;
+      }
+
+      if (fmt === "html") {
+        if (!Array.isArray(data.elements) || !data.elements.length) {
+          throw new Error("No model elements");
+        }
+        const model = {};
+        for (const key of ["name", "elements", "outliner", "resolution", "groups", "animations", "meta"]) {
+          model[key] = data[key];
+        }
+        model.textures = (data.textures || []).map((t) => {
+          if (!/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(t.source || "")) {
+            throw new Error("Embed PNG textures before export");
+          }
+          const { path: _p, relative_path: _rp, folder: _f, ...texture } = t;
+          return texture;
+        });
+
+        const fetchAsset = async (rel) => {
+          const r = await fetch(rel);
+          if (!r.ok) throw new Error(`Failed to load extension asset: ${rel}`);
+          return r.text();
+        };
+        const fetchScript = async (rel) => {
+          const code = await fetchAsset(rel);
+          if (/<\/script/i.test(code)) throw new Error(`Unexpected closing script tag in ${rel}`);
+          return code;
+        };
+
+        const [template, threeCode, loaderCode] = await Promise.all([
+          fetchAsset("../viewer/offline.html"),
+          fetchScript("../viewer/vendor/three.bundle.js"),
+          fetchScript("../viewer/bbmodel-loader.js"),
+        ]);
+
+        const payloadBytes = new TextEncoder().encode(
+          JSON.stringify({ model, title: model.name || stem || "Assembly viewer" })
+        );
+        const payload = exporters.uint8ArrayToBase64(payloadBytes);
+        const html = template
+          .replace("MODEL64", () => payload)
+          .replace("/*THREE*/", () => threeCode)
+          .replace("/*LOADER*/", () => loaderCode);
+
+        const htmlFileName = `${stem}.html`;
+        const w = await requestHost("taucode:fsWriteFile", {
+          path: joinOut(htmlFileName),
+          content: html,
+          encoding: "utf8",
+        });
+        if (!w || !w.ok) throw new Error((w && w.error) || "HTML write failed");
+
+        postToHost("taucode:notify", {
+          level: "success",
+          message: `${tr("doneSingle")}: ${htmlFileName}`,
+          description: `Offline WebGL2 Viewer · ${(html.length / 1024).toFixed(0)} KB`,
+        });
       }
     } catch (err) {
       postToHost("taucode:notify", {

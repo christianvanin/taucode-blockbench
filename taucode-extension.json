@@ -2,7 +2,7 @@
   "id": "taucode.blockbench",
   "name": "blockbench",
   "displayName": "Blockbench 3D Studio",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
   "descriptionI18n": {
     "en": "Created by christianvanin, based on JannisX11's open-source Blockbench project (GPL-3.0). Native 3D viewer for low-poly .bbmodel files with animation player, MCP Server for modeling/texturing/animations with real-time screenshots, and anti-overlap AI Skill.",
@@ -170,6 +170,22 @@
         "fileExtensions": [".bbmodel", ".bbmodels"],
         "action": "command:convert",
         "params": { "format": "svg", "style": "line" }
+      },
+      {
+        "id": "convert-bbmodel-html",
+        "title": "HTML Viewer (.html)",
+        "submenu": "Convert",
+        "submenuI18n": {
+          "en": "Convert",
+          "it": "Converti",
+          "fr": "Convertir",
+          "de": "Konvertieren",
+          "es": "Convertir"
+        },
+        "target": "file",
+        "fileExtensions": [".bbmodel", ".bbmodels"],
+        "action": "command:convert",
+        "params": { "format": "html" }
       }
     ],
     "skills": [
