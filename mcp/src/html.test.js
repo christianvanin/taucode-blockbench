@@ -30,5 +30,10 @@ test("embedded data, no external scripts, no literal model markup", (t) => {
   assert.doesNotMatch(html, /MODEL64|<script\s+src=|\/\*THREE\*\/|\/\*LOADER\*\//i);
   assert.match(html, /connect-src 'none'/);
   const payload = html.match(/atob\(\s*['"]([A-Za-z0-9+/=]+)['"]/);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const viewer = scripts.at(-1)[1];
+  // Parse the generated application without running any embedded scripts.
+  assert.doesNotThrow(() => new Function(viewer));
+  assert.doesNotMatch(viewer, /\.transparent\s*=\s*false|\.alphaTest\s*=\s*0\s*;/);
   assert.equal(JSON.parse(Buffer.from(payload[1], "base64")).model.name, name);
 });

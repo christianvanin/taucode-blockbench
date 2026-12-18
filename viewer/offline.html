@@ -9,16 +9,31 @@
   <!-- SPDX-License-Identifier: GPL-3.0-only -->
   <title>Assembly viewer</title>
   <style>
+    :root {
+      --bg: oklch(0.148 0.004 228.8);
+      --card: color-mix(in oklch, oklch(0.218 0.008 223.9) 92%, transparent);
+      --card-solid: oklch(0.218 0.008 223.9);
+      --popover: oklch(0.218 0.008 223.9);
+      --border: oklch(1 0 0 / 10%);
+      --fg: oklch(0.987 0.002 197.1);
+      --muted: oklch(0.723 0.014 214.4);
+      --accent: oklch(0.275 0.011 216.9);
+      --primary: oklch(0.925 0.005 214.3);
+      --destructive: oklch(0.704 0.191 22.216);
+      --destructive-bg: oklch(0.704 0.191 22.216 / 14%);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+    }
+    :root { color-scheme: dark; }
     * {
       box-sizing: border-box;
     }
     body {
       margin: 0;
       font:
-        14px "Segoe UI",
+        13px "Segoe UI",
         sans-serif;
-      color: #153344;
-      background: #f7f7f2;
+      color: var(--fg);
+      background: var(--bg);
       height: 100dvh;
       display: grid;
       grid-template-rows: auto 1fr auto;
@@ -33,14 +48,14 @@
     }
     header,
     footer {
-      padding: 16px 24px;
+      padding: 12px 18px;
     }
     header {
-      background: #123341;
-      color: white;
+      background: var(--card-solid);
+      color: var(--fg);
     }
     h1 {
-      font-size: 21px;
+      font-size: 17px;
       margin: 2px 0;
       letter-spacing: -0.6px;
     }
@@ -53,41 +68,41 @@
       letter-spacing: 1.6px;
     }
     small {
-      color: #84ded3;
+      color: var(--fg);
     }
     .logo {
-      width: 42px;
-      height: 42px;
-      color: #8feadd;
+      width: 32px;
+      height: 32px;
+      color: var(--fg);
     }
     button,
     select {
-      font: 600 14px "Segoe UI";
-      padding: 9px 14px;
+      font: 600 13px "Segoe UI";
+      padding: 7px 12px;
       cursor: pointer;
-      border-radius: 8px;
-      border: 1px solid #bbcdcd;
-      background: #fff;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card-solid);
       color: inherit;
     }
     button:hover,
     select:hover {
-      background: #e1f6f0;
+      background: var(--accent);
     }
     button:active {
       transform: translateY(1px);
     }
     button:focus-visible {
-      outline: 3px solid #ec7e42;
+      outline: 3px solid var(--primary);
     }
     #save {
       margin-left: auto;
-      background: #164859;
-      color: #fff;
-      border-color: #5b8993;
+      background: var(--card-solid);
+      color: var(--fg);
+      border-color: var(--border);
     }
     #save:hover {
-      background: #236272;
+      background: var(--accent);
     }
     main {
       min-height: 0;
@@ -97,10 +112,7 @@
     #stage {
       position: relative;
       overflow: hidden;
-      background:
-        radial-gradient(ellipse at center, #ffffff99, #bad9db55),
-        radial-gradient(#a6bfc3 1px, transparent 1px) 0 0/19px 19px,
-        #ebf2f0;
+      background: radial-gradient(ellipse, var(--accent), var(--bg));
     }
     canvas {
       display: block;
@@ -116,9 +128,9 @@
       left: 20px;
       gap: 4px;
       padding: 4px;
-      background: #fffffff2;
+      background: var(--card);
       border-radius: 10px;
-      box-shadow: 0 2px 10px #19434f15;
+      box-shadow: var(--shadow);
     }
     nav button {
       border: 0;
@@ -126,27 +138,28 @@
       font-size: 13px;
     }
     nav button.active {
-      color: white;
-      background: #126562;
+      border-color: var(--primary);
+      color: var(--fg);
+      background: var(--accent);
     }
     #hint {
       position: absolute;
       bottom: 13px;
       left: 18px;
       font-size: 12px;
-      background: #f6faf8df;
+      background: var(--card);
       padding: 6px 10px;
       border-radius: 6px;
       pointer-events: none;
     }
     aside {
       overflow: auto;
-      padding: 22px 18px;
-      background: #fdfdf9;
-      border-left: 1px solid #c9d8d6;
+      padding: 16px;
+      background: var(--card-solid);
+      border-left: 1px solid var(--border);
     }
     .label {
-      color: #477174;
+      color: var(--muted);
     }
     .row {
       justify-content: space-between;
@@ -165,7 +178,7 @@
       padding: 7px 0;
     }
     input {
-      accent-color: #117676;
+      accent-color: var(--primary);
       margin: 0;
       cursor: pointer;
     }
@@ -175,34 +188,34 @@
     }
     #parts span {
       margin-left: auto;
-      color: #59727b;
+      color: var(--muted);
       font: 12px Consolas;
     }
     #stats {
       font-size: 12px;
-      color: #4d6870;
+      color: var(--muted);
       margin-top: 14px;
     }
     #motion {
-      border-top: 1px solid #cfdbd8;
+      border-top: 1px solid var(--border);
       padding-top: 12px;
     }
     select {
       max-width: 100%;
     }
     footer {
-      border-top: 1px solid #c0d1cc;
+      border-top: 1px solid var(--border);
       flex-wrap: wrap;
-      background: white;
+      background: var(--card-solid);
     }
     #play {
-      background: #f9b449;
-      border-color: #e7a43f;
-      color: #142f3c;
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--bg);
       min-width: 149px;
     }
     #play:hover {
-      background: #ffca75;
+      background: var(--fg);
     }
     .track {
       flex: 1;
@@ -260,7 +273,7 @@
       nav button {
         padding: 6px;
       }
-      #motion {
+      #motion:not([hidden]) {
         display: flex;
         gap: 10px;
         padding-top: 3px;
@@ -342,7 +355,7 @@
       scene.add(key, rim, new T.HemisphereLight(0xfffafa, 0xccdde8, 1.75));
       root.traverse((o) => {
         if (o.isMesh) {
-          o.material.transparent = false;
+          // Keep the loader’s alpha blending and cutout threshold, including mixed PNG atlases.
           o.material.side = T.DoubleSide;
           if (o.material.map) o.material.map.colorSpace = T.SRGBColorSpace;
         }
@@ -353,7 +366,7 @@
       let zoom = 1,
         autoFit = true;
       function refit() {
-        cam.zoom = zoom * (autoFit ? 1 - 0.46 * (1 - progress * progress * (3 - 2 * progress)) : 1);
+        cam.zoom = autoFit ? zoom / (1 + 2 * travel) : zoom;
         cam.updateProjectionMatrix();
         dirty = true;
       }
@@ -471,11 +484,33 @@
         moves.push({ o, v: V(...v).multiplyScalar(scale), begin, length, base: o.position.clone() });
       }
 
-      root.children.forEach((o, i) => {
-        const box = new T.Box3().setFromObject(o),
-          c = box.getCenter(V()),
-          dir = c.clone().sub(center);
-        if (dir.length() < 0.0001) dir.set(Math.cos(i * 2.4), 0.5, Math.sin(i * 2.4));
+      // Ignore empty folders and descend through a single wrapping group.
+      // Keep the parts in their original hierarchy for pose playback.
+      let travel = 0;
+      function partsOf(parent) {
+        return parent.children.map(o => ({ o, box: new T.Box3().setFromObject(o) }))
+          .filter(part => !part.box.isEmpty());
+      }
+      let parts = partsOf(root);
+      while (parts.length === 1 && parts[0].o.children.some(c => c.isGroup)) {
+        parts = partsOf(parts[0].o);
+      }
+
+      // Stack rigid groups along the longest dimension. Preserve existing gaps,
+      // centering the expanded stack so symmetric parts never fly out at random.
+      const axis = dim.y >= Math.max(dim.x, dim.z) ? "y" : dim.x >= dim.z ? "x" : "z";
+      const ordered = [...parts].sort((a, b) =>
+        (a.box.min[axis] + a.box.max[axis]) - (b.box.min[axis] + b.box.max[axis]));
+      let edge = -Infinity, shift = 0;
+      const gap = scale * Math.min(0.065, 0.55 / parts.length);
+      for (const part of ordered) {
+        shift = Math.max(shift, edge + gap - part.box.min[axis]);
+        part.offset = shift;
+        edge = part.box.max[axis] + shift;
+      }
+      // Dense, ungrouped models would form an unreadably long stack.
+      // Spread their centers proportionally instead, keeping nearby pieces together.
+      parts.forEach(({ o, box, offset }, i) => {
         const label = document.createElement("label"),
           toggle = document.createElement("input"),
           count = document.createElement("span");
@@ -489,8 +524,15 @@
         label.append(toggle, document.createTextNode(o.name || "Part " + (i + 1)), count);
         $("parts").append(label);
         rows.push({ o, toggle });
-        add(o, dir.normalize().multiplyScalar(0.23).toArray(), (0.68 * i) / root.children.length, 0.32);
+        const delta = shift > scale * 2
+          ? box.getCenter(V()).sub(center).multiplyScalar(0.85)
+          : V().setComponent(["x", "y", "z"].indexOf(axis), offset - shift / 2);
+        // Convert the world displacement to parent space, including rotated wrappers.
+        const parent = o.parent;
+        const local = parent.worldToLocal(delta.clone()).sub(parent.worldToLocal(V()));
+        add(o, local.divideScalar(scale).toArray(), 0, 1);
       });
+      for (const id of ["explode", "slide", "play"]) $(id).disabled = parts.length < 2;
       $("all").onclick = () => {
         for (const { o, toggle } of rows) o.visible = toggle.checked = true;
         dirty = true;
@@ -506,19 +548,19 @@
         for (const m of moves) m.o.position.copy(m.base);
         const clip = result.animations[+$("clips").value];
         if (clip && $("animate").checked) result.applyAnimationFrame(clip, t % clip.duration);
+        travel = 0;
         for (const m of moves) {
           const x = Math.min(1, Math.max(0, (progress - m.begin) / m.length)),
             k = 1 - x * x * (3 - 2 * x);
-          if (m.o.parent !== root) m.o.position.copy(m.base);
-          else if (!result.animations.length || !$("animate").checked) m.o.position.copy(m.base);
+          travel = Math.max(travel, m.v.length() * k / scale);
           m.o.position.addScaledVector(m.v, k);
         }
+        refit();
         draw();
         dirty = false;
       }
       function set(p) {
         progress = Math.max(0, Math.min(p, 1));
-        refit();
         $("slide").value = Math.round(progress * 1000);
         $("value").textContent = Math.round(progress * 100) + "%";
         $("phase").textContent = progress === 1 ? "Assembled" : progress === 0 ? "Exploded" : "Assembly";
