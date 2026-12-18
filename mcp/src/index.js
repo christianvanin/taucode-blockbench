@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ViewportBridge } from "./lib/viewport-bridge.js";
 import { createEmptyModel, loadModelFile, saveModelFile, addGroup, addCubes, addMesh, transformElements, inspectModel, mergeModels } from "./lib/bbmodel-engine.js";
+import { htmlTool, exportHtml } from "./lib/html.js";
 import { exportModel } from "./lib/model-exporter.js";
 import { autoPackUv } from "./lib/uv-packer.js";
 import { createOrUpdateTexture, paintUvFace, paintUvBatch } from "./lib/texture-painter.js";
@@ -17,6 +18,7 @@ const server = new Server({ name: "bbmodel-mcp-server", version: "1.0.0" }, { ca
 
 const TOOLS = [
   { name: "bb_create_model", description: "Create a new .bbmodel file.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, name: { type: "string" }, modelFormat: { type: "string" }, resolutionWidth: { type: "number" }, resolutionHeight: { type: "number" } }, required: ["filePath"] } },
+  htmlTool,
   { name: "bb_build_part", description: "Token-efficient all-in-one batch builder: adds groups, cubes, meshes, auto-packs UVs, creates texture, paints all faces, and audits/fixes Z-fighting in ONE single call.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, name: { type: "string" }, createNew: { type: "boolean" }, groups: { type: "array" }, cubes: { type: "array" }, defaultGroup: { type: "string" }, meshes: { type: "array" }, packUv: { type: "boolean" }, padding: { type: "number" }, texelDensity: { type: "number" }, textureBackground: { type: "string" }, paints: { type: "array" }, auditFix: { type: "boolean" } }, required: ["filePath"] } },
   { name: "bb_inspect_model", description: "Inspect .bbmodel hierarchy and stats.", inputSchema: { type: "object", properties: { filePath: { type: "string" } }, required: ["filePath"] } },
   { name: "bb_add_group", description: "Add/update a bone group.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, name: { type: "string" }, origin: { type: "array" }, rotation: { type: "array" }, parent: { type: "string" } }, required: ["filePath", "name"] } },
@@ -63,6 +65,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     switch (name) {
       case "bb_create_model": { const m = createEmptyModel(args); saveModelFile(args.filePath, m); return { content: [{ type: "text", text: JSON.stringify({ ok: true, res: m.resolution.width, live: bridge.notifyReload(args.filePath) }) }] }; }
+      case "bb_export_html": {
+        const output = exportHtml(loadModelFile(args.filePath), args);
+        return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...output }) }] };
+      }
       case "bb_build_part": {
         const m = args.createNew ? createEmptyModel({ name: args.name || "model" }) : loadModelFile(args.filePath);
         for (const g of args.groups || []) addGroup(m, g);
