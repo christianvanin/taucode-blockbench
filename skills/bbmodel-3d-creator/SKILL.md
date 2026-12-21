@@ -1,15 +1,16 @@
 ---
-version: 1.0.1
+version: 1.0.2
 name: bbmodel-3d-creator
 description: >-
   MANDATORY SKILL FOR 3D .bbmodel MODELING, TEXTURING, ANIMATION & 3D FORMAT CONVERSION/EXPORT:
   Use whenever the user asks to create, design, texture, rig, animate, or convert/export a 3D model
   (.bbmodel) to standard 3D formats (.glb, .gltf, .obj, .stl) in TauCode IDE. Enforces confirmation
   & modular breakdown, per-object low-poly reference images, strict 1:1 visual fidelity to the
-  reference image (zero-laziness geometry & rich layered pixel-art textures), token-efficient batch
-  modeling (bb_build_part / bb_paint_batch), strict anti-Z-fighting and non-overlapping UV texture
-  rules, side-by-side viewport screenshot QA refinement, final scene assembly via bb_merge_models,
-  and lossless multi-format export via bb_export_model.
+  reference image (zero-laziness geometry & rich layered pixel-art textures), procedural primitives
+  via bb_generate_shape (Shape Generator), token-efficient batch modeling (bb_build_part /
+  bb_paint_batch), strict anti-Z-fighting and non-overlapping UV texture rules, side-by-side
+  viewport screenshot QA refinement, final scene assembly via bb_merge_models, and lossless
+  multi-format export via bb_export_model.
 ---
 
 # Blockbench 3D Studio (`.bbmodel`) — AI Creation Runbook
@@ -59,7 +60,8 @@ description: >-
        - Complex hero / boss / ship / architecture: **150–300+ cubes** (or split across modular parts).
      - **Sculpt 3D Forms Instead of Flat Painted Boxes**: Break up EVERY major box/slab with real 3D secondary and tertiary geometry — stepped/beveled edges, recessed panels, layered carapace/armor plates, real protruding bones/ribs/spines, damaged/chipped corners, organic bulges, collars, brackets, bolts, vents, cables, dripping overhangs, claws, mandibles, and asymmetric accents. **If a feature has depth in the reference, build it as real 3D cubes — do NOT fake it as a flat painted rectangle.**
      - **Articulated Multi-Segment Appendages**: Limbs, legs, tails, necks, wings, tentacles, barrels, and arches must use **3–5+ angled segments** with distinct joint cuffs/knuckles, organic/mechanical thickness variation, and tapered tips (never 1–2 rigid straight bars, and never replace organic protrusions/slime/crests with a single crude cube).
-     - **Rotated Sub-Cubes & Meshes**: Use rotated sub-cubes (or `bb_add_mesh`) for diagonal slopes, fangs, spikes, horns, sloped armor, crystals, and curved crests so the silhouette is razor-accurate from every angle.
+     - **Rotated Sub-Cubes, Shape Generator & Meshes**: Use **`bb_generate_shape` (MANDATORY for radial/curved primitives)** instead of hand-calculating rotations or writing ad-hoc scripts whenever any part or sub-component is cylindrical, prismatic, octagonal, conical, spherical, ring-shaped, toroidal, or arched. Then layer sculpted details on top with `bb_build_part` / `bb_add_cubes`, followed by `bb_auto_pack_uv`, `bb_paint_batch`, and `bb_audit_model(fix: true)`. Use rotated sub-cubes (or `bb_add_mesh`) for diagonal slopes, angled facets, and asymmetric silhouettes.
+       - Primitive selection: solid/hollow cylindrical volumes → `cylinder` (`hollow: true` + `thickness`) · regular polygonal prisms → `prism` (`sides`) · 8-sided rings/bases → `octagon` · tapered volumes/frustums → `cone` (`topRadius > 0` for truncated) · spherical/elliptical-layered volumes → `sphere` (`hollow: true` optional) · flat hollow circles → `ring` · closed tubular loops → `torus` · partial curved spans → `arch` (`arcAngle`).
      - **Anti-Z-Fighting**: NEVER place two cube faces on the same plane — protrude layered details by `0.05`–`0.25` units (see [references/anti-overlap-checklist.md](references/anti-overlap-checklist.md)).
   3. **Rich Layered Pixel-Art Texturing Rules (NO LAZY FLAT FILLS)**:
      - **STRICTLY FORBIDDEN**: Painting main body parts, limbs, stone, wood, flesh, or metal with a single flat `fill` color when the reference image has pixel-art variation, shading, weathering, bands, cracks, moss, dirt, or highlights.
@@ -70,7 +72,7 @@ description: >-
        3. Structural edges & shading (`border` for bevel/AO edge darkening, `rect` for bands/plates/wounds/bones/patches)
        4. Crisp micro-details (`pixel` ops for cracks, moss flecks, grime, bone highlights, glowing drips, rivets, eye pupils/glow)
      - **Per-Face Painting**: Paint `north`, `south`, `east`, `west`, `up`, `down` separately whenever the reference shows distinct features on specific faces (e.g., eyes/mouth on `north`, rib/back markings on `up`, bone rings & dirt bands on leg segments, glowing wounds on specific sides).
-  4. **Batch Execution**: Build and paint in **1–2 rich batch calls** (`bb_build_part` with `auditFix: true`, plus `bb_paint_batch` if needed for intricate per-face pixel art) so you stay fast while delivering maximum visual fidelity.
+  4. **Batch Execution**: When a part contains radial/curved primitives, call `bb_generate_shape` first for each primitive, then add custom sculptural cubes via `bb_build_part` (with `createNew: false`, `auditFix: true`) and finish with `bb_paint_batch`. For purely boxy/angular parts, build and paint in **1–2 rich batch calls** (`bb_build_part` with `auditFix: true`, plus `bb_paint_batch` if needed for intricate per-face pixel art). **Do NOT write external Python/Node scripts to generate basic cylinders, prisms, octagons, cones, tori, rings, spheres, or arches — always use `bb_generate_shape`.**
   5. **Animations (ONLY IF EXPLICITLY REQUESTED)**: Do **NOT** create any animations unless the user explicitly asks for them. Leave `animations: []` by default.
 
 ## Phase 3.5: Mandatory All-Direction & Per-Element Visual QA
@@ -110,6 +112,7 @@ Whenever the user asks to convert or export a `.bbmodel` file (no need to run Ph
 
 ## MCP Tool Quick-Reference (`ServerName: "bbmodel-mcp-server"`)
 - `bb_create_model`: `{ filePath, name, modelFormat?: "free", resolutionWidth?: 128, resolutionHeight?: 128 }`
+- `bb_generate_shape` **(PREFERRED for radial/curved primitives — NEVER replace with ad-hoc Python scripts)**: `{ filePath, shape: "cylinder"|"prism"|"octagon"|"cone"|"torus"|"ring"|"sphere"|"arch", name?, group?, origin?: [x,y,z], centered?: true, axis?: "x"|"y"|"z", radius?: 8, topRadius?: 0, tubeRadius?: 2, height?: 16, thickness?: 2, sides?: 12, layers?: 8, arcAngle?: 180, hollow?: false, texture?: 0 }` *(centers on `origin` by default; set `centered: false` to start at `origin[axis]` and extend positively; run `bb_auto_pack_uv` + `bb_paint_batch` + `bb_audit_model(fix: true)` afterward)*
 - `bb_build_part` **(PREFERRED — 1-call batch)**: `{ filePath, name?, createNew?: false, groups?: [{ name, origin?, rotation?, parent? }], cubes?: [{ name, from, to, origin?, rotation?, inflate?, group? }], defaultGroup?, meshes?: [...], packUv?: true, padding?: 1, texelDensity?: 2, textureBackground?: "#2b2d31", paints?: [{ elementName?, elements?: ["cube1","cube2"], faces?: ["all"], ops: [...] }], auditFix?: true }`
 - `bb_paint_batch` **(PREFERRED painter)**: `{ filePath, items: [{ elementName?, elements?: [...], faces?: ["all"|"north"|"south"|"east"|"west"|"up"|"down"], ops: [{ type: "fill"|"rect"|"border"|"pixel"|"noise"|"stone"|"brick"|"wood"|"stripes"|"checker"|"gradient", color, secondaryColor?, x?, y?, w?, h?, thickness?, strength?, stripeWidth?, horizontal?, cellSize? }] }] }`
 - `bb_add_group`: `{ filePath, name, origin?, rotation?, parent? }`

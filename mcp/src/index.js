@@ -11,6 +11,7 @@ import { pngTool, exportPng } from "./lib/png.js";
 import { createAnimation, addKeyframes, applyAnimationPreset } from "./lib/animation-builder.js";
 import { auditModel } from "./lib/geometry-auditor.js";
 import { svgTool, exportSvg } from "./lib/svg.js";
+import { shapeTool, generateShape } from "./lib/shape-generator.js";
 
 const bridge = new ViewportBridge(4195);
 bridge.start();
@@ -35,6 +36,7 @@ const TOOLS = [
   { name: "bb_apply_animation_preset", description: "Apply animation preset.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, preset: { type: "string" }, boneName: { type: "string" }, animationName: { type: "string" }, length: { type: "number" }, amplitude: { type: "number" } }, required: ["filePath", "preset", "boneName"] } },
   { name: "bb_audit_model", description: "Audit and auto-fix Z-fighting and UV overlaps.", inputSchema: { type: "object", properties: { filePath: { type: "string" }, fix: { type: "boolean" }, fixUv: { type: "boolean" } }, required: ["filePath"] } },
   svgTool,
+  shapeTool,
   { name: "bb_merge_models", description: "Merge multiple separate .bbmodel files into one combined .bbmodel scene preserving textures, groups, and animations.", inputSchema: { type: "object", properties: { outputPath: { type: "string" }, name: { type: "string" }, parts: { type: "array" } }, required: ["outputPath", "parts"] } },
   {
     name: "bb_export_model",
@@ -101,6 +103,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "bb_export_svg": {
         const output = exportSvg(loadModelFile(args.filePath), args);
         return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...output }) }] };
+      }
+      case "bb_generate_shape": {
+        const m = loadModelFile(args.filePath);
+        const r = generateShape(m, args);
+        saveModelFile(args.filePath, m);
+        return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r, live: bridge.notifyReload(args.filePath) }) }] };
       }
       case "bb_merge_models": { const r = mergeModels(args); bridge.notifyReload(args.outputPath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r }) }] }; }
       case "bb_export_model": { const r = exportModel(loadModelFile(args.filePath), args); return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r }) }] }; }
