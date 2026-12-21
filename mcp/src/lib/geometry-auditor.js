@@ -3,43 +3,102 @@ const EPS_PLANE = 0.004, EPS_AREA = 0.01, FACE_NAMES = ["north", "south", "east"
 const getCubeBounds = (el) => { const inf = Number(el.inflate || 0), f = el.from || [0,0,0], t = el.to || [0,0,0]; return { x1: Math.min(f[0],t[0])-inf, y1: Math.min(f[1],t[1])-inf, z1: Math.min(f[2],t[2])-inf, x2: Math.max(f[0],t[0])+inf, y2: Math.max(f[1],t[1])+inf, z2: Math.max(f[2],t[2])+inf }; };
 const getCubeVolume = (b) => Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1) * Math.max(0, b.z2 - b.z1);
 const rectOverlap1D = (a1, a2, b1, b2) => Math.min(a2, b2) - Math.max(a1, b1);
-function getAxisAlignedFaces(el) {
-  const rot = el.rotation || [0,0,0]; if (Math.abs(rot[0]) > 0.01 || Math.abs(rot[1]) > 0.01 || Math.abs(rot[2]) > 0.01) return [];
-  const b = getCubeBounds(el);
-  return [
-    { axis: "x", coord: b.x1, u1: b.y1, u2: b.y2, v1: b.z1, v2: b.z2, face: "west", sign: -1 },
-    { axis: "x", coord: b.x2, u1: b.y1, u2: b.y2, v1: b.z1, v2: b.z2, face: "east", sign: 1 },
-    { axis: "y", coord: b.y1, u1: b.x1, u2: b.x2, v1: b.z1, v2: b.z2, face: "down", sign: -1 },
-    { axis: "y", coord: b.y2, u1: b.x1, u2: b.x2, v1: b.z1, v2: b.z2, face: "up", sign: 1 },
-    { axis: "z", coord: b.z1, u1: b.x1, u2: b.x2, v1: b.y1, v2: b.y2, face: "north", sign: -1 },
-    { axis: "z", coord: b.z2, u1: b.x1, u2: b.x2, v1: b.y1, v2: b.y2, face: "south", sign: 1 },
-  ];
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const sub = (a,b) => a.map((x,i) => x-b[i]);
+const unit = [[1,0,0],[0,1,0],[0,0,1]];
+const zero = [0,0,0];
+
+// Blockbench stores all pivots in model coordinates. Apply child rotations first.
+function worldBox(el, ancestors) {
+  const bounds = getCubeBounds(el);
+  const lo = [bounds.x1,bounds.y1,bounds.z1];
+  const hi = [bounds.x2,bounds.y2,bounds.z2];
+  const half = sub(hi,lo).map(x => x/2);
+  let center = lo.map((x,i) => x+half[i]);
+  let axes = unit;
+  let rotated = false;
+  for (const node of [el,...ancestors]) {
+    const pivot = node.origin || zero;
+    for (let k=0;k<3;k++) {
+      const angle = (node.rotation?.[k] || 0)*Math.PI/180;
+      if (!angle) continue;
+      rotated = true;
+      const c=Math.cos(angle), s=Math.sin(angle), i=(k+1)%3, j=(k+2)%3;
+      const turn = v => {
+        const out = v.slice();
+        out[i]=c*v[i]-s*v[j];
+        out[j]=s*v[i]+c*v[j];
+        return out;
+      };
+      center=turn(sub(center,pivot)).map((x,n)=>x+pivot[n]);
+      axes=axes.map(turn);
+    }
+  }
+  const faces=[];
+  for (let k=0;k<3;k++) for (const sign of [-1,1]) {
+    const name=[["west","east"],["down","up"],["north","south"]][k][sign>0?1:0];
+    if (el.faces?.[name]?.texture===null) continue;
+    const normal=axes[k].map(x=>x*sign);
+    const pos=center.map((x,i)=>x+normal[i]*half[k]);
+    const edges=[(k+1)%3,(k+2)%3].map(i=>({axis:axes[i],half:half[i]}));
+    faces.push({k,sign,normal,pos,edges});
+  }
+  const extent=unit.map(u=>axes.reduce((sum,v,i)=>sum+Math.abs(dot(u,v))*half[i],0));
+  return {el, bounds, rotated, center, extent, faces};
 }
+
+function parentChains(model) {
+  const groups=new Map((model.groups || []).map(g=>[g.uuid,g]));
+  const paths=new Map();
+  function walk(items, parents) {
+    for (const item of items) {
+      if (typeof item==="string") paths.set(item,parents);
+      else if (item?.children) walk(item.children,[groups.get(item.uuid) || item,...parents]);
+    }
+  }
+  walk(model.outliner || [],[]);
+  return paths;
+}
+
+// Test coplanar, same-facing rectangles on both pairs of separating axes.
+function overlaps(a,b) {
+  if (dot(a.normal,b.normal)<1-1e-10) return false;
+  const delta=sub(a.pos,b.pos);
+  const radius=(face,u)=>face.edges.reduce((r,e)=>r+e.half*Math.abs(dot(e.axis,u)),0);
+  if (Math.abs(dot(delta,a.normal))+radius(b,a.normal)>EPS_PLANE) return false;
+  for (const {axis} of [...a.edges,...b.edges]) {
+    const r=radius(a,axis), s=radius(b,axis);
+    if (Math.min(2*r,2*s,r+s-Math.abs(dot(delta,axis)))<=EPS_AREA) return false;
+  }
+  return true;
+}
+
 export function auditModel(model, { fix = false, fixUv = false } = {}) {
   const cubes = (model.elements || []).filter((e) => e.type !== "mesh");
-  const zFightingIssues = [], uvOverlapIssues = [], uvBoundsIssues = [], degenerateIssues = [];
+  let zFighting = 0;
+  const uvOverlapIssues = [], uvBoundsIssues = [], degenerateIssues = [];
   let fixedCoplanar = 0;
   for (const el of cubes) { const b = getCubeBounds(el); if (b.x2 - b.x1 < 1e-4 && b.y2 - b.y1 < 1e-4 && b.z2 - b.z1 < 1e-4) degenerateIssues.push({ element: el.name }); }
-  const faceCache = cubes.map((c) => ({ el: c, bounds: getCubeBounds(c), faces: getAxisAlignedFaces(c) }));
-  for (let i = 0; i < faceCache.length; i++) for (let j = i + 1; j < faceCache.length; j++) {
-    const A = faceCache[i], B = faceCache[j];
-    for (const fa of A.faces) {
-      if (A.el.faces?.[fa.face]?.texture === null) continue;
-      for (const fb of B.faces) {
-        if (fa.axis !== fb.axis || fa.sign !== fb.sign || B.el.faces?.[fb.face]?.texture === null) continue;
-        if (Math.abs(fa.coord - fb.coord) <= EPS_PLANE) {
-          const ovU = rectOverlap1D(fa.u1, fa.u2, fb.u1, fb.u2), ovV = rectOverlap1D(fa.v1, fa.v2, fb.v1, fb.v2);
-          if (ovU > EPS_AREA && ovV > EPS_AREA) {
-            zFightingIssues.push({ cubeA: A.el.name, cubeB: B.el.name, face: fa.face });
-            if (fix) {
-              const target = getCubeVolume(A.bounds) <= getCubeVolume(B.bounds) ? A.el : B.el;
-              const idx = fa.axis === "x" ? 0 : fa.axis === "y" ? 1 : 2, delta = 0.015 * fa.sign;
-              if (fa.sign > 0) target.to[idx] = Number((target.to[idx] + delta).toFixed(4)); else target.from[idx] = Number((target.from[idx] + delta).toFixed(4));
-              fixedCoplanar++;
-            }
-          }
-        }
-      }
+  const parents=parentChains(model);
+  const boxes=cubes.map(c=>worldBox(c,parents.get(c.uuid || c.name) || []));
+  const touched=new Set();
+  for (let i=0;i<boxes.length;i++) for (let j=i+1;j<boxes.length;j++) {
+    const a=boxes[i], b=boxes[j];
+    if (a.center.some((x,k)=>Math.abs(x-b.center[k])>a.extent[k]+b.extent[k]+EPS_PLANE)) continue;
+    for (const fa of a.faces) for (const fb of b.faces) {
+      if (!overlaps(fa,fb)) continue;
+      zFighting++;
+      // Automatic nudges only apply to unrotated boxes, once per face.
+      if (!fix || a.rotated || b.rotated) continue;
+      const pickA=getCubeVolume(a.bounds)<=getCubeVolume(b.bounds);
+      const el=pickA?a.el:b.el;
+      const key=[pickA?i:j,fa.k,fa.sign].join("/");
+      if (touched.has(key)) continue;
+      touched.add(key);
+      const k=fa.k;
+      const side=(el.to[k]>=el.from[k])===(fa.sign>0)?el.to:el.from;
+      side[k]=Number((side[k]+0.015*fa.sign).toFixed(4));
+      fixedCoplanar++;
     }
   }
   const resW = model.resolution?.width || 64, resH = model.resolution?.height || 64, uvRects = new Map();
@@ -56,5 +115,5 @@ export function auditModel(model, { fix = false, fixUv = false } = {}) {
   }
   let repacked = null;
   if (fixUv && (uvOverlapIssues.length > 0 || uvBoundsIssues.length > 0)) repacked = autoPackUv(model, { padding: 1 });
-  return { clean: zFightingIssues.length === 0 && uvOverlapIssues.length === 0 && uvBoundsIssues.length === 0 && degenerateIssues.length === 0, zFighting: zFightingIssues.length, uvOverlap: uvOverlapIssues.length, uvOob: uvBoundsIssues.length, degenerate: degenerateIssues.length, fixedCoplanar, repacked };
+  return { clean: zFighting === 0 && uvOverlapIssues.length === 0 && uvBoundsIssues.length === 0 && degenerateIssues.length === 0, zFighting: zFighting, uvOverlap: uvOverlapIssues.length, uvOob: uvBoundsIssues.length, degenerate: degenerateIssues.length, fixedCoplanar, repacked };
 }

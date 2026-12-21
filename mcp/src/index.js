@@ -81,7 +81,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const painted = args.paints?.length ? paintUvBatch(m, args.paints) : null;
         const audit = args.auditFix !== false ? auditModel(m, { fix: true, fixUv: false }) : null;
         saveModelFile(args.filePath, m);
-        return { content: [{ type: "text", text: JSON.stringify({ ok: true, cubes: cubesAdded, meshes: meshesAdded, atlas: uv?.atlasSize, painted: painted?.paintedFaces || 0, clean: audit?.clean ?? true, fixedZ: audit?.fixedCoplanar || 0, live: bridge.notifyReload(args.filePath) }) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ ok: true, cubes: cubesAdded, meshes: meshesAdded, atlas: uv?.atlasSize, painted: painted?.paintedFaces || 0, audited: audit !== null, clean: audit?.clean ?? null, fixedZ: audit?.fixedCoplanar || 0, live: bridge.notifyReload(args.filePath) }) }] };
       }
       case "bb_inspect_model": return { content: [{ type: "text", text: JSON.stringify(inspectModel(loadModelFile(args.filePath))) }] };
       case "bb_add_group": { const m = loadModelFile(args.filePath), g = addGroup(m, args); saveModelFile(args.filePath, m); bridge.notifyReload(args.filePath); return { content: [{ type: "text", text: JSON.stringify({ ok: true, group: g.name }) }] }; }
