@@ -1,5 +1,7 @@
-# Anti-Overlap & Anti-Z-Fighting Checklist
+# Anti-Overlap, Precision Fit, Transparency & Anti-Z-Fighting Checklist
 1. Never place two cube faces on the same plane: protrude layered details by `+0.05` to `+0.25` units.
-2. Always call `bb_auto_pack_uv({ filePath, textureIndex: 0, padding: 1, texelDensity: 1 })` BEFORE `bb_paint_uv_face`.
-3. Run `bb_audit_model({ filePath, fix: true })` and verify `zFightingCount === 0` and `uvOverlapCount === 0`.
-4. Inspect `bb_capture_viewport` from `iso`, `front`, and `back`/`left`.
+2. Interlock every adjacent piece flush using exact shared coordinates (`from`/`to` and rotated endpoint math): zero air gaps, zero open triangular corner seams where tilted panels meet straight walls, and zero misaligned/floating trims or fixtures.
+3. Paint ALL glass and naturally translucent surfaces with real 8-digit RGBA semi-transparency (`#RRGGBBAA`, alpha `0x50`–`0x99`) on dedicated thin panes mounted in open frames over a real hollow/recessed interior — NEVER solid opaque painted rectangles.
+4. Keep every interior element inside hollow or semi-transparent enclosures strictly within the inner bounds (`>= 0.3–0.5` units clearance) so nothing clips or pokes through curved, sloped, or translucent outer panels.
+5. Always call `bb_auto_pack_uv({ filePath, textureIndex: 0, padding: 1, texelDensity: 2 })` BEFORE `bb_paint_batch` / `bb_paint_uv_face`.
+6. Run `bb_audit_model({ filePath, fix: true })` (checks BOTH cubes and meshes, reporting `coplanarPairs`, `duplicateMeshFaces`, and pruning `orphanVertices`), inspect world-space bounds with `bb_inspect_model({ filePath, detailed: true })`, fix issues with `bb_edit_element` / `bb_delete_elements` / `bb_transform_elements`, and verify exclusively via `bb_capture_viewport` (8-direction overview + close-ups using `focus`/`zoom`/`yaw`/`pitch` and interior checks using `exclude` — NEVER write Python render/audit scripts).

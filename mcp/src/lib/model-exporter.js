@@ -295,6 +295,23 @@ function buildCubePrimitives(el, texturesList, defaultRes, scale) {
   return { buckets, triCount };
 }
 
+function orderQuadVertexIds(vIds, verts) {
+  if (!Array.isArray(vIds) || vIds.length !== 4) return vIds;
+  const p = vIds.map((id) => verts[id] || [0, 0, 0]);
+  const crossDot = (a, b, c, d) => {
+    const u1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v1 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const u2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const v2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    const n1 = [u1[1] * v1[2] - u1[2] * v1[1], u1[2] * v1[0] - u1[0] * v1[2], u1[0] * v1[1] - u1[1] * v1[0]];
+    const n2 = [u2[1] * v2[2] - u2[2] * v2[1], u2[2] * v2[0] - u2[0] * v2[2], u2[0] * v2[1] - u2[1] * v2[0]];
+    return n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2];
+  };
+  if (crossDot(p[0], p[1], p[2], p[3]) >= 0) return vIds;
+  if (crossDot(p[0], p[1], p[3], p[2]) >= 0) return [vIds[0], vIds[1], vIds[3], vIds[2]];
+  return [vIds[0], vIds[2], vIds[1], vIds[3]];
+}
+
 function buildMeshPrimitives(el, texturesList, defaultRes, scale) {
   const verts = el.vertices || {};
   const faces = el.faces || {};
@@ -311,7 +328,7 @@ function buildMeshPrimitives(el, texturesList, defaultRes, scale) {
     const uvH = (texMeta && (texMeta.uv_height || texMeta.height)) || defaultRes.height || 16;
     if (!buckets.has(matKey)) buckets.set(matKey, { positions: [], normals: [], uvs: [] });
     const b = buckets.get(matKey);
-    const vIds = f.vertices, faceUv = f.uv || {};
+    const vIds = orderQuadVertexIds(f.vertices, verts), faceUv = f.uv || {};
 
     for (let i = 1; i < vIds.length - 1; i++) {
       const p0 = verts[vIds[0]] || [0, 0, 0];

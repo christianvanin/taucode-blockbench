@@ -45,3 +45,33 @@ test('nonparallel in-plane edges retain coplanar intersections',()=>{
   Object.assign(m.outliner[1],{origin:[4.5,.5,.5],rotation:[0,45,0]});
   assert.equal(auditModel(m).zFighting,2);
 });
+test('audits mesh-to-mesh coplanar Z-fighting, duplicate faces, and prunes orphan vertices',()=>{
+  const m={
+    elements:[
+      {
+        uuid:'m1',name:'panel_a',type:'mesh',origin:[0,0,0],rotation:[0,0,0],
+        vertices:{v0:[0,0,0],v1:[4,0,0],v2:[4,4,0],v3:[0,4,0],orphan:[9,9,9]},
+        faces:{
+          f0:{vertices:['v0','v1','v2','v3'],uv:{v0:[0,0],v1:[4,0],v2:[4,4],v3:[0,4]},texture:0},
+          f1:{vertices:['v0','v1','v2','v3'],uv:{v0:[0,0],v1:[4,0],v2:[4,4],v3:[0,4]},texture:0},
+        }
+      },
+      {
+        uuid:'m2',name:'panel_b',type:'mesh',origin:[0,0,0],rotation:[0,0,0],
+        vertices:{a:[1,1,0],b:[5,1,0],c:[5,5,0],d:[1,5,0]},
+        faces:{f0:{vertices:['a','b','c','d'],uv:{a:[0,0],b:[4,0],c:[4,4],d:[0,4]},texture:0}}
+      }
+    ],
+    outliner:['m1','m2']
+  };
+  const r=auditModel(m,{fix:true});
+  assert.equal(r.clean,false);
+  assert.ok(r.meshZFighting>0);
+  assert.equal(r.duplicateMeshFaces,1);
+  assert.equal(r.orphanVertices,1);
+  assert.equal(r.prunedOrphanVertices,1);
+  assert.equal('orphan' in m.elements[0].vertices,false);
+  assert.equal(r.coplanarPairs.length,1);
+  assert.equal(r.coplanarPairs[0].a,'panel_a');
+  assert.equal(r.coplanarPairs[0].b,'panel_b');
+});

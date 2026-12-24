@@ -66,11 +66,14 @@ function makeCubeSpec({ name, cx, cy, cz, sx, sy, sz, rotYDeg = 0, origin, axis,
   const ox = origin[0] + localCenter[0];
   const oy = origin[1] + localCenter[1];
   const oz = origin[2] + localCenter[2];
+  // rotatePointAxis swaps two axes for "x" (X<->Y) and "z" (Y<->Z), which is a reflection
+  // that reverses the rotation-plane handedness; therefore X and Z need the opposite sign (-rotYDeg)
+  // so every segment stays tangent to the circle on all three symmetry axes.
   const rotation =
     axis === "x"
-      ? [round(rotYDeg), 0, 0]
+      ? [round(-rotYDeg), 0, 0]
       : axis === "z"
-        ? [0, 0, round(rotYDeg)]
+        ? [0, 0, round(-rotYDeg)]
         : [0, round(rotYDeg), 0];
 
   return {

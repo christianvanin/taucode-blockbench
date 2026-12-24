@@ -24,7 +24,42 @@
   function createFallbackMaterial(THREE, colorHex) {
     return new THREE.MeshStandardMaterial({ color: colorHex != null ? colorHex : 0x9aa4b2, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide });
   }
-  function createPixelArtMaterial(THREE, img) {
+  function extractImagePixels(img) {
+    try {
+      const w = img.naturalWidth || img.width || 0;
+      const h = img.naturalHeight || img.height || 0;
+      if (!w || !h || typeof document === "undefined") return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0);
+      return { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data };
+    } catch {
+      return null;
+    }
+  }
+  function uvRegionHasTranslucency(pixelInfo, uvArr, uvW, uvH) {
+    if (!pixelInfo || !pixelInfo.data) return false;
+    const { width, height, data } = pixelInfo;
+    const u1 = Math.min(uvArr[0] || 0, uvArr[2] !== undefined ? uvArr[2] : uvW) / uvW;
+    const u2 = Math.max(uvArr[0] || 0, uvArr[2] !== undefined ? uvArr[2] : uvW) / uvW;
+    const v1 = Math.min(uvArr[1] || 0, uvArr[3] !== undefined ? uvArr[3] : uvH) / uvH;
+    const v2 = Math.max(uvArr[1] || 0, uvArr[3] !== undefined ? uvArr[3] : uvH) / uvH;
+    const x0 = Math.max(0, Math.min(width - 1, Math.floor(u1 * width)));
+    const x1 = Math.max(x0, Math.min(width - 1, Math.ceil(u2 * width) - 1));
+    const y0 = Math.max(0, Math.min(height - 1, Math.floor(v1 * height)));
+    const y1 = Math.max(y0, Math.min(height - 1, Math.ceil(v2 * height) - 1));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const a = data[((y * width + x) << 2) + 3];
+        if (a > 0 && a < 255) return true;
+      }
+    }
+    return false;
+  }
+  function createPixelArtMaterialPair(THREE, img) {
     const tex = new THREE.Texture(img);
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.NearestFilter;
@@ -32,7 +67,26 @@
     tex.flipY = false;
     if ("colorSpace" in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
-    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.04, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide });
+    const pixels = extractImagePixels(img);
+    const opaque = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.78,
+      metalness: 0.04,
+      transparent: false,
+      alphaTest: 0.5,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    });
+    const translucent = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.42,
+      metalness: 0.06,
+      transparent: true,
+      alphaTest: 0.01,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    return { opaque, translucent, pixels };
   }
   function buildUvCorners(uvArr, rotDeg, uvW, uvH) {
     const u1 = (uvArr[0] || 0) / uvW;
@@ -76,15 +130,17 @@
       const f = hasExplicitFaces ? faces[faceName] : { uv: [0, 0, defaultRes.width, defaultRes.height], texture: 0 };
       if (!f || (hasExplicitFaces && f.texture === null)) continue;
       const texIdx = resolveTextureIndex(f.texture, texturesList);
-      const matKey = texIdx >= 0 ? texIdx : -1;
       const texMeta = texIdx >= 0 ? texturesList[texIdx] : null;
       const uvW = (texMeta && (texMeta.uv_width || texMeta.width)) || defaultRes.width || 16;
       const uvH = (texMeta && (texMeta.uv_height || texMeta.height)) || defaultRes.height || 16;
       const def = FACE_DEFS[faceName];
       const corners = def.corners(x1, y1, z1, x2, y2, z2);
       const uv = Array.isArray(f.uv) && f.uv.length >= 4 ? f.uv : [0, 0, uvW, uvH];
+      const matPair = texIdx >= 0 ? materials[texIdx] : null;
+      const isTranslucent = Boolean(matPair && matPair.pixels && uvRegionHasTranslucency(matPair.pixels, uv, uvW, uvH));
+      const matKey = `${texIdx >= 0 ? texIdx : -1}:${isTranslucent ? 1 : 0}`;
       const uvPts = buildUvCorners(uv, f.rotation || 0, uvW, uvH);
-      if (!buckets.has(matKey)) buckets.set(matKey, { positions: [], normals: [], uvs: [] });
+      if (!buckets.has(matKey)) buckets.set(matKey, { texIdx, isTranslucent, positions: [], normals: [], uvs: [] });
       const b = buckets.get(matKey);
       const n = def.dir;
       for (const idx of [0, 2, 1, 0, 3, 2]) {
@@ -101,16 +157,36 @@
     holder.rotation.order = "ZYX";
     holder.rotation.set(rot[0] * DEG2RAD, rot[1] * DEG2RAD, rot[2] * DEG2RAD);
     holder.visible = el.visibility !== false;
-    for (const [matKey, b] of buckets.entries()) {
+    for (const b of buckets.values()) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
       geo.setAttribute("normal", new THREE.Float32BufferAttribute(b.normals, 3));
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(b.uvs, 2));
-      const mesh = new THREE.Mesh(geo, matKey >= 0 && materials[matKey] ? materials[matKey] : fallbackMat);
-      mesh.castShadow = true; mesh.receiveShadow = true;
+      const matPair = b.texIdx >= 0 ? materials[b.texIdx] : null;
+      const mat = matPair ? (b.isTranslucent ? matPair.translucent : matPair.opaque) : fallbackMat;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = !b.isTranslucent;
+      mesh.receiveShadow = true;
+      if (b.isTranslucent) mesh.renderOrder = 2;
       holder.add(mesh);
     }
     return { object: holder, triCount };
+  }
+  function orderQuadVertexIds(vIds, verts) {
+    if (!Array.isArray(vIds) || vIds.length !== 4) return vIds;
+    const p = vIds.map((id) => verts[id] || [0, 0, 0]);
+    const crossDot = (a, b, c, d) => {
+      const u1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const v1 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const u2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const v2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+      const n1 = [u1[1] * v1[2] - u1[2] * v1[1], u1[2] * v1[0] - u1[0] * v1[2], u1[0] * v1[1] - u1[1] * v1[0]];
+      const n2 = [u2[1] * v2[2] - u2[2] * v2[1], u2[2] * v2[0] - u2[0] * v2[2], u2[0] * v2[1] - u2[1] * v2[0]];
+      return n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2];
+    };
+    if (crossDot(p[0], p[1], p[2], p[3]) >= 0) return vIds;
+    if (crossDot(p[0], p[1], p[3], p[2]) >= 0) return [vIds[0], vIds[1], vIds[3], vIds[2]];
+    return [vIds[0], vIds[2], vIds[1], vIds[3]];
   }
   function buildMeshObject(THREE, el, materials, texturesList, defaultRes, fallbackMat) {
     const origin = el.origin || [0, 0, 0];
@@ -123,13 +199,20 @@
       const f = faces[faceKey];
       if (!f || !Array.isArray(f.vertices) || f.vertices.length < 3 || f.texture === null) continue;
       const texIdx = resolveTextureIndex(f.texture, texturesList);
-      const matKey = texIdx >= 0 ? texIdx : -1;
       const texMeta = texIdx >= 0 ? texturesList[texIdx] : null;
       const uvW = (texMeta && (texMeta.uv_width || texMeta.width)) || defaultRes.width || 16;
       const uvH = (texMeta && (texMeta.uv_height || texMeta.height)) || defaultRes.height || 16;
-      if (!buckets.has(matKey)) buckets.set(matKey, { positions: [], uvs: [] });
+      const vIds = orderQuadVertexIds(f.vertices, verts), faceUv = f.uv || {};
+      const uvVals = vIds.map((vid) => faceUv[vid] || [0, 0]);
+      const uMin = Math.min(...uvVals.map((p) => p[0] || 0));
+      const uMax = Math.max(...uvVals.map((p) => p[0] || 0));
+      const vMin = Math.min(...uvVals.map((p) => p[1] || 0));
+      const vMax = Math.max(...uvVals.map((p) => p[1] || 0));
+      const matPair = texIdx >= 0 ? materials[texIdx] : null;
+      const isTranslucent = Boolean(matPair && matPair.pixels && uvRegionHasTranslucency(matPair.pixels, [uMin, vMin, uMax, vMax], uvW, uvH));
+      const matKey = `${texIdx >= 0 ? texIdx : -1}:${isTranslucent ? 1 : 0}`;
+      if (!buckets.has(matKey)) buckets.set(matKey, { texIdx, isTranslucent, positions: [], uvs: [] });
       const b = buckets.get(matKey);
-      const vIds = f.vertices, faceUv = f.uv || {};
       for (let i = 1; i < vIds.length - 1; i++) {
         for (const vid of [vIds[0], vIds[i], vIds[i + 1]]) {
           const vp = verts[vid] || [0, 0, 0];
@@ -146,13 +229,17 @@
     holder.rotation.order = "ZYX";
     holder.rotation.set(rot[0] * DEG2RAD, rot[1] * DEG2RAD, rot[2] * DEG2RAD);
     holder.visible = el.visibility !== false;
-    for (const [matKey, b] of buckets.entries()) {
+    for (const b of buckets.values()) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(b.positions, 3));
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(b.uvs, 2));
       geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, matKey >= 0 && materials[matKey] ? materials[matKey] : fallbackMat);
-      mesh.castShadow = true; mesh.receiveShadow = true;
+      const matPair = b.texIdx >= 0 ? materials[b.texIdx] : null;
+      const mat = matPair ? (b.isTranslucent ? matPair.translucent : matPair.opaque) : fallbackMat;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = !b.isTranslucent;
+      mesh.receiveShadow = true;
+      if (b.isTranslucent) mesh.renderOrder = 2;
       holder.add(mesh);
     }
     return { object: holder, triCount };
@@ -217,7 +304,9 @@
     const fallbackMat = createFallbackMaterial(THREE, 0x8b95a5);
     const materials = await Promise.all(texturesList.map(async (texObj) => {
       const img = await loadImageFromSource(texObj.source);
-      return img ? createPixelArtMaterial(THREE, img) : createFallbackMaterial(THREE, 0x9aa4b2);
+      if (img) return createPixelArtMaterialPair(THREE, img);
+      const fb = createFallbackMaterial(THREE, 0x9aa4b2);
+      return { opaque: fb, translucent: fb, pixels: null };
     }));
     const elementMap = new Map();
     let totalTriangles = 0, cubeCount = 0, meshCount = 0;

@@ -22,6 +22,7 @@ export class ViewportBridge {
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
         res.write(`event: connected\ndata: ${JSON.stringify({ clientId, filePath })}\n\n`);
         const heartbeat = setInterval(() => { try { res.write(": ping\n\n"); } catch { clearInterval(heartbeat); } }, 20000);
+        if (typeof heartbeat.unref === "function") heartbeat.unref();
         this.clients.set(clientId, { res, filePath, normPath: normalizePath(filePath), connectedAt: Date.now(), heartbeat });
         req.on("close", () => { clearInterval(heartbeat); this.clients.delete(clientId); });
         return;
@@ -52,6 +53,22 @@ export class ViewportBridge {
     });
     this.server.on("error", (err) => process.stderr.write(`[bbmodel-bridge] Warning: ${err.message}\n`));
     this.server.listen(this.port, "127.0.0.1", () => process.stderr.write(`[bbmodel-bridge] Listening on http://127.0.0.1:${this.port}\n`));
+    if (typeof this.server.unref === "function") this.server.unref();
+  }
+  stop() {
+    for (const c of this.clients.values()) {
+      if (c.heartbeat) clearInterval(c.heartbeat);
+      try { c.res.end(); } catch {}
+    }
+    this.clients.clear();
+    for (const p of this.pendingCaptures.values()) {
+      if (p.timer) clearTimeout(p.timer);
+    }
+    this.pendingCaptures.clear();
+    if (this.server) {
+      try { this.server.close(); } catch {}
+      this.server = null;
+    }
   }
   listOpenViewers() { return [...this.clients.entries()].map(([id, c]) => ({ clientId: id, filePath: c.filePath, connectedAt: new Date(c.connectedAt).toISOString() })); }
   findClient(filePath) {

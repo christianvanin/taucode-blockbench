@@ -70,3 +70,30 @@ test("validates invalid shape and axis inputs", () => {
   assert.throws(() => buildShapeCubes({ shape: "cylinder", axis: "w" }), /Unsupported axis/);
   assert.throws(() => buildShapeCubes({ shape: "cylinder", radius: -1 }), /must be >=/);
 });
+
+test("torus and ring segments stay strictly tangent to the circle on X, Y, and Z axes", () => {
+  const rotVec = ([vx, vy, vz], [rx, ry, rz]) => {
+    const d2r = Math.PI / 180;
+    let x = vx, y = vy, z = vz;
+    if (rx) { const c = Math.cos(rx * d2r), s = Math.sin(rx * d2r); [y, z] = [c * y - s * z, s * y + c * z]; }
+    if (ry) { const c = Math.cos(ry * d2r), s = Math.sin(ry * d2r); [x, z] = [c * x + s * z, -s * x + c * z]; }
+    if (rz) { const c = Math.cos(rz * d2r), s = Math.sin(rz * d2r); [x, y] = [c * x - s * y, s * x + c * y]; }
+    return [x, y, z];
+  };
+
+  for (const axis of ["x", "y", "z"]) {
+    for (const shape of ["torus", "ring"]) {
+      const built = buildShapeCubes({ shape, axis, radius: 10, tubeRadius: 1.5, thickness: 2, height: 2, sides: 12 });
+      const localTangent = axis === "z" ? [0, 1, 0] : [0, 0, 1];
+      for (const cube of built.cubes) {
+        const radial = cube.origin;
+        const tangent = rotVec(localTangent, cube.rotation);
+        const dot = radial[0] * tangent[0] + radial[1] * tangent[1] + radial[2] * tangent[2];
+        assert.ok(
+          Math.abs(dot) < 0.05,
+          `${shape} axis=${axis} ${cube.name}: expected tangent perpendicular to radius, got dot=${dot}`,
+        );
+      }
+    }
+  }
+});

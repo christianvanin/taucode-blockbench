@@ -10,6 +10,7 @@ const views = {
   top: [0, 1, 0],
   bottom: [0, -1, 0],
   "three-quarter": [1, 0.82, 1.5],
+  "three-quarter-back": [-1, 0.82, -1.5],
 };
 const dot = (a, b) => a.reduce((n, x, i) => n + x * b[i], 0);
 const unit = (a) => a.map((x) => x / Math.hypot(...a));
@@ -24,9 +25,83 @@ export const projectionOptions = {
   white: { type: "boolean" },
 };
 
+export function listTopLevelParts(data) {
+  const groups = new Map((data.groups || []).map((g) => [g.uuid, g]));
+  const elById = new Map((data.elements || []).map((e) => [e.uuid || e.name, e]));
+  const parts = [];
+  const seen = new Set();
+  for (const item of data.outliner || []) {
+    if (typeof item === "string") {
+      const el = elById.get(item);
+      const name = el?.name || item;
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        parts.push(name);
+      }
+    } else if (item && typeof item === "object") {
+      const meta = (item.uuid && groups.get(item.uuid)) || item;
+      const name = meta.name || item.name || item.uuid;
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        parts.push(name);
+      }
+    }
+  }
+  if (!parts.length) {
+    for (const el of data.elements || []) {
+      const name = el.name || el.uuid;
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        parts.push(name);
+      }
+    }
+  }
+  return parts;
+}
+
+function normalizeNameSet(val) {
+  if (!val) return null;
+  const arr = Array.isArray(val) ? val : [val];
+  const s = new Set(arr.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean));
+  return s.size ? s : null;
+}
+
+function collectMatchingUuids(data, nameSet) {
+  const matchedSet = new Set();
+  if (!nameSet) return matchedSet;
+  const groups = new Map((data.groups || []).map((g) => [g.uuid, g]));
+  const elById = new Map((data.elements || []).map((e) => [e.uuid || e.name, e]));
+  function walk(item, matched = false) {
+    if (typeof item === "string") {
+      const el = elById.get(item);
+      const nm = el && (nameSet.has(String(el.name || "").toLowerCase()) || nameSet.has(String(el.uuid || "").toLowerCase()));
+      if (matched || nm) matchedSet.add(item);
+      return;
+    }
+    if (!item) return;
+    const meta = (item.uuid && groups.get(item.uuid)) || item;
+    const gm =
+      nameSet.has(String(meta.name || "").toLowerCase()) ||
+      nameSet.has(String(item.name || "").toLowerCase()) ||
+      nameSet.has(String(item.uuid || "").toLowerCase());
+    for (const c of item.children || []) walk(c, matched || gm);
+  }
+  for (const item of data.outliner || []) walk(item);
+  for (const e of data.elements || []) {
+    if (nameSet.has(String(e.name || "").toLowerCase()) || nameSet.has(String(e.uuid || "").toLowerCase())) {
+      matchedSet.add(e.uuid || e.name);
+    }
+  }
+  return matchedSet;
+}
+
 // Keep hidden descendants out of the scene builder's unplaced-element fallback.
-function visible(data) {
+function visible(data, isolate, exclude) {
   const hidden = new Set();
+  const isoNames = normalizeNameSet(isolate);
+  const excNames = normalizeNameSet(exclude);
+  const isolated = isoNames ? collectMatchingUuids(data, isoNames) : null;
+  const excluded = excNames ? collectMatchingUuids(data, excNames) : null;
   const groups = new Map((data.groups || []).map((g) => [g.uuid, g]));
   function walk(item, off = false) {
     if (typeof item === "string") {
@@ -34,13 +109,20 @@ function visible(data) {
       return;
     }
     if (!item) return;
-    for (const c of item.children || [])
-      walk(c, off || item.visibility === false || groups.get(item.uuid)?.visibility === false);
+    const meta = (item.uuid && groups.get(item.uuid)) || item;
+    const isOff = off || item.visibility === false || meta.visibility === false;
+    for (const c of item.children || []) walk(c, isOff);
   }
   for (const item of data.outliner || []) walk(item);
   return {
     ...data,
-    elements: data.elements.filter((e) => !hidden.has(e.uuid) && ["cube", "mesh"].includes(e.type || "cube")),
+    elements: (data.elements || []).filter((e) => {
+      const id = e.uuid || e.name;
+      if (hidden.has(id) || !["cube", "mesh"].includes(e.type || "cube")) return false;
+      if (excluded && excluded.has(id)) return false;
+      if (isolated && !isolated.has(id)) return false;
+      return true;
+    }),
   };
 }
 
@@ -61,22 +143,58 @@ export function sample(tex, u, v) {
   return tex.data.subarray(i, i + 4);
 }
 
-export function project(data, { view = "three-quarter", size = 1600 }) {
-  if (!Object.hasOwn(views, view) || !Number.isInteger(size) || size < 128 || size > 4096)
+export function project(
+  data,
+  {
+    view = "three-quarter",
+    size = 1600,
+    isolate = undefined,
+    exclude = undefined,
+    yaw = undefined,
+    pitch = undefined,
+    focus = undefined,
+    center = undefined,
+    zoom = undefined,
+  } = {},
+) {
+  const hasCustomCamera = yaw !== undefined || pitch !== undefined;
+  if ((!hasCustomCamera && !Object.hasOwn(views, view)) || !Number.isInteger(size) || size < 128 || size > 4096)
     throw Error("Invalid view or size");
-  const z = unit(views[view]),
-    x = z[1] === 1 || z[1] === -1 ? [1, 0, 0] : unit(cross([0, 1, 0], z)),
+  let camVec;
+  if (hasCustomCamera) {
+    const yRad = ((Number(yaw) || 0) * Math.PI) / 180;
+    const pRad = (Math.max(-89.9, Math.min(89.9, Number(pitch) || 0)) * Math.PI) / 180;
+    camVec = [Math.sin(yRad) * Math.cos(pRad), Math.sin(pRad), Math.cos(yRad) * Math.cos(pRad)];
+  } else {
+    camVec = views[view];
+  }
+  const z = unit(camVec),
+    x = Math.abs(z[1]) > 0.9999 ? [1, 0, 0] : unit(cross([0, 1, 0], z)),
     y = cross(x, z);
-  const graph = buildSceneGraph(visible(data), 1);
-  if (graph.totalTriangles > 30000) throw Error("Use a smaller low-poly model");
+  const visData = visible(data, isolate, exclude);
+  const graph = buildSceneGraph(visData, 1);
+  if (graph.totalTriangles > 60000) throw Error("Use a smaller low-poly model");
   const mats = computeWorldMatrices(graph.nodes),
     maps = textures(graph.texturesList);
+
+  const focusNameSet = typeof focus === "string" || (Array.isArray(focus) && typeof focus[0] === "string") ? normalizeNameSet(focus) : null;
+  const focusUuids = focusNameSet ? collectMatchingUuids(visData, focusNameSet) : null;
+  const focusNamesLower = focusNameSet;
+
   const triangles = [];
   let l = Infinity,
     r = -Infinity,
     t = Infinity,
     b = -Infinity;
-  for (const node of graph.nodes)
+  let fl = Infinity,
+    fr = -Infinity,
+    ft = Infinity,
+    fb = -Infinity;
+  for (const node of graph.nodes) {
+    const isFocusNode =
+      focusNameSet &&
+      (focusNamesLower.has(String(node.name || "").toLowerCase()) ||
+        (node.uuid && focusUuids.has(node.uuid)));
     for (const [key, bucket] of node.buckets || []) {
       const { positions, uvs } = bucket;
       for (let k = 0; k < positions.length; k += 9) {
@@ -88,6 +206,12 @@ export function project(data, { view = "three-quarter", size = 1600 }) {
           r = Math.max(r, a);
           t = Math.min(t, h);
           b = Math.max(b, h);
+          if (isFocusNode) {
+            fl = Math.min(fl, a);
+            fr = Math.max(fr, a);
+            ft = Math.min(ft, h);
+            fb = Math.max(fb, h);
+          }
           return [a, h, dot(p, z), uvs[(2 * i) / 3], uvs[(2 * i) / 3 + 1]];
         });
         if (Math.abs(edge(...points)) < 1e-10) continue;
@@ -103,12 +227,23 @@ export function project(data, { view = "three-quarter", size = 1600 }) {
         triangles.push({ points, light, tex: maps[key], name: node.name });
       }
     }
+  }
   if (!triangles.length || !Number.isFinite(l + r + t + b)) throw Error("No visible geometry");
-  const scale = (size * 0.9) / Math.max(r - l, b - t);
+  const useFocusBounds = Number.isFinite(fl + fr + ft + fb) && Math.max(fr - fl, fb - ft) > 1e-6;
+  let cx = useFocusBounds ? (fr + fl) / 2 : (r + l) / 2;
+  let cy = useFocusBounds ? (fb + ft) / 2 : (b + t) / 2;
+  const centerVec = Array.isArray(center) && center.length >= 3 ? center : Array.isArray(focus) && focus.length >= 3 && typeof focus[0] === "number" ? focus : null;
+  if (centerVec) {
+    cx = dot(centerVec, x);
+    cy = dot(centerVec, y);
+  }
+  const span = useFocusBounds ? Math.max(fr - fl, fb - ft) : Math.max(r - l, b - t);
+  const zoomMul = zoom !== undefined && Number(zoom) > 0 ? Number(zoom) : 1;
+  const scale = ((size * (useFocusBounds ? 0.72 : 0.9)) / Math.max(span, 1e-5)) * zoomMul;
   for (const tri of triangles) {
     for (const p of tri.points) {
-      p[0] = (p[0] - (r + l) / 2) * scale + size / 2;
-      p[1] = (p[1] - (b + t) / 2) * scale + size / 2;
+      p[0] = (p[0] - cx) * scale + size / 2;
+      p[1] = (p[1] - cy) * scale + size / 2;
       p[2] *= scale;
     }
     const xs = tri.points.map((p) => p[0]),

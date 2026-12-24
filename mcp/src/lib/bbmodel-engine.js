@@ -82,29 +82,364 @@ export function addMesh(model, { name, origin = [0, 0, 0], rotation = [0, 0, 0],
   else model.outliner.push(uuid);
   return { name: mesh.name, uuid };
 }
-export function transformElements(model, { names = [], translate = [0, 0, 0], mirrorX = false, duplicate = false }) {
+function removeUuidFromOutliner(nodes, uuidSet) {
+  if (!Array.isArray(nodes)) return [];
+  const out = [];
+  for (const n of nodes) {
+    if (typeof n === "string") {
+      if (!uuidSet.has(n)) out.push(n);
+    } else if (n && typeof n === "object") {
+      if (uuidSet.has(n.uuid)) continue;
+      n.children = removeUuidFromOutliner(n.children, uuidSet);
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+function collectGroupDescendantUuids(node, out = new Set()) {
+  if (!node || typeof node !== "object") return out;
+  if (node.uuid) out.add(node.uuid);
+  for (const c of node.children || []) {
+    if (typeof c === "string") out.add(c);
+    else if (c && typeof c === "object") collectGroupDescendantUuids(c, out);
+  }
+  return out;
+}
+
+function rotatePointAround(pt, pivot, rotDeg) {
+  let x = pt[0] - pivot[0], y = pt[1] - pivot[1], z = pt[2] - pivot[2];
+  const d2r = Math.PI / 180;
+  const rx = (rotDeg?.[0] || 0) * d2r, ry = (rotDeg?.[1] || 0) * d2r, rz = (rotDeg?.[2] || 0) * d2r;
+  if (rx) { const c = Math.cos(rx), s = Math.sin(rx); [y, z] = [c * y - s * z, s * y + c * z]; }
+  if (ry) { const c = Math.cos(ry), s = Math.sin(ry); [x, z] = [c * x + s * z, -s * x + c * z]; }
+  if (rz) { const c = Math.cos(rz), s = Math.sin(rz); [x, y] = [c * x - s * y, s * x + c * y]; }
+  return [x + pivot[0], y + pivot[1], z + pivot[2]];
+}
+
+function getParentMap(model) {
+  const groups = new Map((model.groups || []).map((g) => [g.uuid, g]));
+  const chains = new Map();
+  const groupPaths = new Map();
+  function walk(nodes, chain, pathStr) {
+    for (const n of nodes || []) {
+      if (typeof n === "string") {
+        chains.set(n, chain);
+        groupPaths.set(n, pathStr);
+      } else if (n && typeof n === "object") {
+        const meta = (n.uuid && groups.get(n.uuid)) || n;
+        const name = meta.name || n.name || "?";
+        const nextPath = pathStr ? `${pathStr}/${name}` : name;
+        walk(n.children, [meta, ...chain], nextPath);
+      }
+    }
+  }
+  walk(model.outliner || [], [], "");
+  return { chains, groupPaths };
+}
+
+function computeElementWorldBbox(el, ancestors) {
+  const chain = [el, ...(ancestors || [])];
+  const transformPt = (p) => {
+    let cur = p.slice();
+    for (const node of chain) {
+      if (node.rotation && (node.rotation[0] || node.rotation[1] || node.rotation[2])) {
+        cur = rotatePointAround(cur, node.origin || [0, 0, 0], node.rotation);
+      }
+    }
+    return cur;
+  };
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  const addPt = (p) => {
+    const wp = transformPt(p);
+    if (wp[0] < minX) minX = wp[0]; if (wp[0] > maxX) maxX = wp[0];
+    if (wp[1] < minY) minY = wp[1]; if (wp[1] > maxY) maxY = wp[1];
+    if (wp[2] < minZ) minZ = wp[2]; if (wp[2] > maxZ) maxZ = wp[2];
+  };
+  if (el.type === "mesh") {
+    const o = el.origin || [0, 0, 0];
+    for (const v of Object.values(el.vertices || {})) addPt([v[0] + o[0], v[1] + o[1], v[2] + o[2]]);
+  } else {
+    const inf = Number(el.inflate || 0);
+    const f = el.from || [0, 0, 0], t = el.to || [0, 0, 0];
+    const x1 = Math.min(f[0], t[0]) - inf, x2 = Math.max(f[0], t[0]) + inf;
+    const y1 = Math.min(f[1], t[1]) - inf, y2 = Math.max(f[1], t[1]) + inf;
+    const z1 = Math.min(f[2], t[2]) - inf, z2 = Math.max(f[2], t[2]) + inf;
+    for (const x of [x1, x2]) for (const y of [y1, y2]) for (const z of [z1, z2]) addPt([x, y, z]);
+  }
+  if (!Number.isFinite(minX)) return { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0], center: [0, 0, 0] };
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return {
+    min: [r3(minX), r3(minY), r3(minZ)],
+    max: [r3(maxX), r3(maxY), r3(maxZ)],
+    size: [r3(maxX - minX), r3(maxY - minY), r3(maxZ - minZ)],
+    center: [r3((minX + maxX) / 2), r3((minY + maxY) / 2), r3((minZ + maxZ) / 2)],
+  };
+}
+
+export function deleteElements(model, { names = [] } = {}) {
+  const nameSet = new Set((names || []).map((n) => String(n)));
+  const removedElementUuids = new Set();
+  const removedGroupUuids = new Set();
+  const removedNames = [];
+
+  for (const el of model.elements) {
+    if (nameSet.has(el.name) || nameSet.has(el.uuid)) {
+      removedElementUuids.add(el.uuid);
+      removedNames.push(el.name || el.uuid);
+    }
+  }
+  const walkGroups = (nodes) => {
+    for (const n of nodes || []) {
+      if (n && typeof n === "object") {
+        if (nameSet.has(n.name) || nameSet.has(n.uuid)) {
+          const desc = collectGroupDescendantUuids(n);
+          for (const id of desc) {
+            removedElementUuids.add(id);
+            removedGroupUuids.add(id);
+          }
+          removedNames.push(`group:${n.name || n.uuid}`);
+        } else {
+          walkGroups(n.children);
+        }
+      }
+    }
+  };
+  walkGroups(model.outliner);
+
+  const allRemoved = new Set([...removedElementUuids, ...removedGroupUuids]);
+  const before = model.elements.length;
+  model.elements = model.elements.filter((el) => !allRemoved.has(el.uuid));
+  model.outliner = removeUuidFromOutliner(model.outliner, allRemoved);
+  if (Array.isArray(model.groups)) {
+    model.groups = model.groups.filter((g) => !allRemoved.has(g.uuid));
+  }
+  return { deletedElements: before - model.elements.length, removed: removedNames };
+}
+
+export function editElement(
+  model,
+  {
+    name,
+    newName,
+    from,
+    to,
+    origin,
+    rotation,
+    inflate,
+    group,
+    visibility,
+    texture,
+    vertices,
+    removeVertices,
+    faces,
+    removeFaces,
+    replaceGeometry = false,
+  } = {},
+) {
+  const el = model.elements.find((e) => e.name === name || e.uuid === name);
+  if (!el) throw new Error(`Element "${name}" not found.`);
+  if (newName !== undefined) el.name = String(newName);
+  if (origin !== undefined) el.origin = [Number(origin[0]), Number(origin[1]), Number(origin[2])];
+  if (rotation !== undefined) el.rotation = [Number(rotation[0]), Number(rotation[1]), Number(rotation[2])];
+  if (visibility !== undefined) el.visibility = Boolean(visibility);
+
+  if (el.type === "mesh") {
+    if (replaceGeometry) {
+      el.vertices = vertices ? JSON.parse(JSON.stringify(vertices)) : {};
+      el.faces = faces ? JSON.parse(JSON.stringify(faces)) : {};
+    } else {
+      if (!el.vertices) el.vertices = {};
+      if (!el.faces) el.faces = {};
+      if (vertices && typeof vertices === "object") {
+        for (const [vk, co] of Object.entries(vertices)) {
+          el.vertices[vk] = [Number(co[0]), Number(co[1]), Number(co[2])];
+        }
+      }
+      if (Array.isArray(removeVertices)) {
+        const delV = new Set(removeVertices);
+        for (const vk of delV) delete el.vertices[vk];
+        for (const [fk, f] of Object.entries(el.faces)) {
+          if (Array.isArray(f?.vertices) && f.vertices.some((v) => delV.has(v))) delete el.faces[fk];
+        }
+      }
+      if (faces && typeof faces === "object") {
+        for (const [fk, fVal] of Object.entries(faces)) {
+          if (fVal === null) delete el.faces[fk];
+          else el.faces[fk] = JSON.parse(JSON.stringify(fVal));
+        }
+      }
+      if (Array.isArray(removeFaces)) {
+        for (const fk of removeFaces) delete el.faces[fk];
+      }
+      if (texture !== undefined) {
+        for (const f of Object.values(el.faces)) {
+          if (f && f.texture !== null) f.texture = texture;
+        }
+      }
+      // Prune orphan vertices when faces were removed
+      if (Array.isArray(removeFaces) && removeFaces.length > 0) {
+        const used = new Set();
+        for (const f of Object.values(el.faces)) for (const v of f?.vertices || []) used.add(v);
+        for (const vk of Object.keys(el.vertices)) if (!used.has(vk)) delete el.vertices[vk];
+      }
+    }
+  } else {
+    if (from !== undefined) el.from = [Number(from[0]), Number(from[1]), Number(from[2])];
+    if (to !== undefined) el.to = [Number(to[0]), Number(to[1]), Number(to[2])];
+    for (let i = 0; i < 3; i++) {
+      if (el.from[i] > el.to[i]) {
+        const tmp = el.from[i]; el.from[i] = el.to[i]; el.to[i] = tmp;
+      }
+    }
+    if (inflate !== undefined) el.inflate = Number(inflate);
+    if (faces && typeof faces === "object") {
+      if (!el.faces) el.faces = {};
+      for (const [fn, fVal] of Object.entries(faces)) {
+        if (fVal === null) el.faces[fn] = { uv: [0, 0, 0, 0], texture: null };
+        else el.faces[fn] = { ...(el.faces[fn] || {}), ...fVal };
+      }
+    }
+    if (texture !== undefined && el.faces) {
+      for (const f of Object.values(el.faces)) {
+        if (f && f.texture !== null) f.texture = texture;
+      }
+    }
+  }
+
+  if (group !== undefined) {
+    model.outliner = removeUuidFromOutliner(model.outliner, new Set([el.uuid]));
+    if (group) {
+      let grp = findOutlinerGroup(model.outliner, group);
+      if (!grp) grp = addGroup(model, { name: group, origin: el.origin || [0, 0, 0] });
+      grp.children.push(el.uuid);
+    } else {
+      model.outliner.push(el.uuid);
+    }
+  }
+
+  return {
+    name: el.name,
+    uuid: el.uuid,
+    type: el.type || "cube",
+    vertexCount: el.type === "mesh" ? Object.keys(el.vertices || {}).length : 8,
+    faceCount: Object.keys(el.faces || {}).length,
+  };
+}
+
+export function transformElements(
+  model,
+  { names = [], translate = [0, 0, 0], mirrorX = false, scale = undefined, rotate = undefined, pivot = undefined, duplicate = false } = {},
+) {
   const targets = model.elements.filter((el) => names.includes(el.name) || names.includes(el.uuid)), affected = [];
+  const scaleVec =
+    scale === undefined
+      ? null
+      : Array.isArray(scale)
+        ? [Number(scale[0]) || 1, Number(scale[1]) || 1, Number(scale[2]) || 1]
+        : [Number(scale) || 1, Number(scale) || 1, Number(scale) || 1];
+  const rotDelta = Array.isArray(rotate) ? [Number(rotate[0]) || 0, Number(rotate[1]) || 0, Number(rotate[2]) || 0] : null;
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+
   for (const el of targets) {
     const item = duplicate ? JSON.parse(JSON.stringify(el)) : el;
     if (duplicate) { item.uuid = crypto.randomUUID(); item.name = `${el.name}_${mirrorX ? "mirrored" : "copy"}`; }
+    if (!item.origin) item.origin = [0, 0, 0];
+    if (!item.rotation) item.rotation = [0, 0, 0];
+    const pvt = Array.isArray(pivot) ? pivot : item.origin;
+
     if (item.type !== "mesh") {
-      if (mirrorX) { const f0 = -item.to[0], t0 = -item.from[0]; item.from[0] = f0; item.to[0] = t0; item.origin[0] = -item.origin[0]; item.rotation[1] = -item.rotation[1]; item.rotation[2] = -item.rotation[2]; }
-      for (let i = 0; i < 3; i++) { item.from[i] += translate[i] || 0; item.to[i] += translate[i] || 0; item.origin[i] += translate[i] || 0; }
-    } else for (let i = 0; i < 3; i++) item.origin[i] += translate[i] || 0;
+      if (mirrorX) {
+        const f0 = -item.to[0], t0 = -item.from[0];
+        item.from[0] = f0; item.to[0] = t0;
+        item.origin[0] = -item.origin[0];
+        item.rotation[1] = -item.rotation[1];
+        item.rotation[2] = -item.rotation[2];
+      }
+      if (scaleVec) {
+        for (let i = 0; i < 3; i++) {
+          item.from[i] = r4(pvt[i] + (item.from[i] - pvt[i]) * scaleVec[i]);
+          item.to[i] = r4(pvt[i] + (item.to[i] - pvt[i]) * scaleVec[i]);
+          item.origin[i] = r4(pvt[i] + (item.origin[i] - pvt[i]) * scaleVec[i]);
+          if (item.from[i] > item.to[i]) { const tmp = item.from[i]; item.from[i] = item.to[i]; item.to[i] = tmp; }
+        }
+      }
+      if (rotDelta) {
+        for (let i = 0; i < 3; i++) item.rotation[i] = r4((item.rotation[i] || 0) + rotDelta[i]);
+      }
+      for (let i = 0; i < 3; i++) {
+        item.from[i] = r4(item.from[i] + (translate[i] || 0));
+        item.to[i] = r4(item.to[i] + (translate[i] || 0));
+        item.origin[i] = r4(item.origin[i] + (translate[i] || 0));
+      }
+    } else {
+      if (mirrorX) {
+        item.origin[0] = -item.origin[0];
+        item.rotation[1] = -item.rotation[1];
+        item.rotation[2] = -item.rotation[2];
+        for (const vk of Object.keys(item.vertices || {})) {
+          item.vertices[vk][0] = -item.vertices[vk][0];
+        }
+      }
+      if (scaleVec) {
+        const oldOrigin = item.origin.slice();
+        for (let i = 0; i < 3; i++) item.origin[i] = r4(pvt[i] + (oldOrigin[i] - pvt[i]) * scaleVec[i]);
+        for (const vk of Object.keys(item.vertices || {})) {
+          const v = item.vertices[vk];
+          item.vertices[vk] = [r4(v[0] * scaleVec[0]), r4(v[1] * scaleVec[1]), r4(v[2] * scaleVec[2])];
+        }
+      }
+      if (rotDelta) {
+        for (let i = 0; i < 3; i++) item.rotation[i] = r4((item.rotation[i] || 0) + rotDelta[i]);
+      }
+      for (let i = 0; i < 3; i++) item.origin[i] = r4(item.origin[i] + (translate[i] || 0));
+    }
     if (duplicate) { model.elements.push(item); model.outliner.push(item.uuid); }
     affected.push({ name: item.name, uuid: item.uuid });
   }
   return affected;
 }
-export function inspectModel(model) {
+
+export function inspectModel(model, { detailed = false, filter = undefined, includeVertices = false } = {}) {
   const summarize = (nodes) => (nodes || []).map((n) => typeof n === "string" ? (model.elements.find((e) => e.uuid === n) ? { type: model.elements.find((e) => e.uuid === n).type || "cube", name: model.elements.find((e) => e.uuid === n).name, uuid: n } : { uuid: n }) : { type: "group", name: n.name, uuid: n.uuid, origin: n.origin, rotation: n.rotation, children: summarize(n.children) });
-  return {
+  const base = {
     name: model.name, resolution: model.resolution,
     counts: { elements: model.elements.length, cubes: model.elements.filter((e) => e.type !== "mesh").length, meshes: model.elements.filter((e) => e.type === "mesh").length, textures: model.textures.length, animations: model.animations.length },
     textures: model.textures.map((t, i) => ({ index: i, name: t.name, width: t.width || model.resolution.width, height: t.height || model.resolution.height })),
     animations: model.animations.map((a) => ({ name: a.name, length: a.length, loop: a.loop, bones: Object.values(a.animators || {}).map((b) => b.name) })),
     outliner: summarize(model.outliner),
   };
+  if (detailed || filter || includeVertices) {
+    const { chains, groupPaths } = getParentMap(model);
+    const flt = filter ? String(filter).toLowerCase() : null;
+    const elementsDetailed = [];
+    for (const el of model.elements) {
+      const grp = groupPaths.get(el.uuid) || "";
+      if (flt && !String(el.name || "").toLowerCase().includes(flt) && !grp.toLowerCase().includes(flt)) continue;
+      const bbox = computeElementWorldBbox(el, chains.get(el.uuid) || []);
+      const entry = {
+        name: el.name,
+        uuid: el.uuid,
+        type: el.type || "cube",
+        group: grp || null,
+        origin: el.origin || [0, 0, 0],
+        rotation: el.rotation || [0, 0, 0],
+        visibility: el.visibility !== false,
+        bbox,
+        ...(el.type === "mesh"
+          ? { vertexCount: Object.keys(el.vertices || {}).length, faceCount: Object.keys(el.faces || {}).length }
+          : { from: el.from, to: el.to, inflate: el.inflate || 0 }),
+      };
+      if (includeVertices && el.type === "mesh") {
+        entry.vertices = el.vertices;
+        entry.faces = el.faces;
+      }
+      elementsDetailed.push(entry);
+    }
+    base.elements = elementsDetailed;
+  }
+  return base;
 }
 export function mergeModels({ outputPath, name = "combined_model", parts = [] }) {
   const combined = createEmptyModel({ name });
